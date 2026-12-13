@@ -1,0 +1,12 @@
+// Full artifact output for tool call_002 (demo file for modal text editor)
+#include "org/parser.hpp"
+
+namespace harness::org {
+
+OrgDocument ParseOrg(std::string_view content) {
+  OrgDocument doc;
+  doc.raw_source = std::string(content);
+  return doc;
+}
+
+}  // namespace harness::org

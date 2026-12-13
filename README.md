@@ -174,3 +174,7 @@ Press `?` or `F1` inside `orgness` at any time for the full interactive Org-mode
 
 - [FTXUI-kitty](https://github.com/OlegShishlyannikov/FTXUI-kitty) — FTXUI fork adding Kitty Graphics Protocol and an embedded `libvterm` terminal component.
 - [ftxui-org](https://github.com/OlegShishlyannikov/ftxui-org) — Standalone Tree-sitter Emacs Org-mode view, LaTeX math, and Kitty media library powering `orgness`.
+
+## License
+
+Licensed under the [MIT License](LICENSE).

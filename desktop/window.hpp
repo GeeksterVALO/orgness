@@ -3,9 +3,25 @@
 
 namespace desktop {
 class OrgEditor;
+class Runtime;
+struct Request;
 class Window final : public QWidget {
  public:
   explicit Window(QSettings& store);
+  ~Window() override;
+  bool Busy() const;
+  void CancelRun();
+  void RunBlock();
+  void Arm();
+  void Revert();
+  void EditProperty();
+  void Attach(bool clipboard);
+  void TogglePlan();
+  void ExternalEditor();
+  void Complete();
+  void ShowActivities();
+  bool TriggerDue();
+  std::filesystem::path Workspace() const;
   Session session;
   Catalog profiles;
   bool Open(const S& path);
@@ -80,7 +96,23 @@ class Window final : public QWidget {
   }
 
  private:
+  friend class Runtime;
+  std::unique_ptr<Runtime> runtime_;
   QSettings& store_;
+  QPushButton *activity_ = nullptr, *plan_button_ = nullptr;
+  QPointer<QCompleter> completion_;
+  void ResetRuntime();
+  void NewFromTemplate();
+  void WireCommands();
+  void RefreshActivity();
+  void ShowMedia(const S& link);
+  void ShowHelp();
+  void ToggleCheck();
+  void ToggleMark();
+  void Language();
+  void FindInSessions();
+  void RunBabel(size_t index);
+  void PreviewBody(QBoxLayout* items, const org::OrgNode& node);
   Preferences prefs_;
   bool attached_ = false, buffer_changed_ = false, loading_ = false;
   int drawer_ = -1, inspector_ = 0;

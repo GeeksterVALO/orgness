@@ -34,17 +34,22 @@ void Window::RestoreTabs() {
 }
 void Window::Sessions() {
   QDialog dialog(this);
-  dialog.setWindowTitle("Сессии");
+  dialog.setWindowTitle(Ui("Сессии"));
   auto* layout = Col(&dialog, 18, 17, 14);
   auto* top = RowIn(layout);
-  top->addWidget(Label("Сессии", 20, c.text, true), 1);
-  top->addWidget(Btn("Другая папка…", "browse", [&] { dialog.done(2); }, "secondary"));
+  top->addWidget(Label(Ui("Сессии"), 20, c.text, true), 1);
+  top->addWidget(Btn(Ui("Другая папка…"), "browse", [&] { dialog.done(2); }, "secondary"));
   auto dir =
       session.filename.isEmpty() ? prefs_.folder : QFileInfo(session.filename).absolutePath();
   layout->addWidget(
-      Paragraph("Недавние файлы и документы в " + QDir::toNativeSeparators(dir), 14, c.muted));
+      Paragraph(Ui("Недавние файлы и документы в ") + QDir::toNativeSeparators(dir), 14, c.muted));
+  auto* tools = RowIn(layout);
+  tools->addWidget(Btn(Ui("Из шаблона…"), "newTemplate", [&] { dialog.done(3); }, "secondary"));
+  tools->addWidget(
+      Btn(Ui("Поиск по сессиям…"), "findInSessions", [&] { dialog.done(4); }, "secondary"));
+  tools->addStretch();
   auto* filter = Named(new QLineEdit, "sessionFilter");
-  filter->setPlaceholderText("Найти по имени или пути");
+  filter->setPlaceholderText(Ui("Найти по имени или пути"));
   filter->setClearButtonEnabled(true);
   layout->addWidget(filter);
   auto* list = new QListWidget;
@@ -64,8 +69,8 @@ void Window::Sessions() {
   auto* actions = RowIn(layout);
   auto* count = Label("", 13, c.muted);
   actions->addWidget(count, 1);
-  actions->addWidget(Btn("Отмена", "cancel", [&] { dialog.reject(); }));
-  auto* accept = Btn("Открыть", "loadSession", [&] { dialog.accept(); }, "primary");
+  actions->addWidget(Btn(Ui("Отмена"), "cancel", [&] { dialog.reject(); }));
+  auto* accept = Btn(Ui("Открыть"), "loadSession", [&] { dialog.accept(); }, "primary");
   actions->addWidget(accept);
   auto update = [&] {
     int matches = 0, first = -1;
@@ -79,7 +84,7 @@ void Window::Sessions() {
         ++matches;
       }
     }
-    count->setText(matches ? "Файлов  " + Number(matches) : "Совпадений нет");
+    count->setText(matches ? Ui("Файлов  ") + Number(matches) : Ui("Совпадений нет"));
     list->setCurrentRow(first);
     accept->setEnabled(matches != 0);
   };
@@ -90,6 +95,14 @@ void Window::Sessions() {
   filter->setFocus();
   LimitDialog(&dialog, this, {730, 620});
   int choice = dialog.exec();
+  if (choice == 3) {
+    NewFromTemplate();
+    return;
+  }
+  if (choice == 4) {
+    FindInSessions();
+    return;
+  }
   if (choice == 2) {
     OpenDialog();
     return;

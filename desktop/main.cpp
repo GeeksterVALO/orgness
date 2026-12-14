@@ -2,6 +2,12 @@
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+  if (qEnvironmentVariableIsEmpty("HOME")) qputenv("HOME", QDir::homePath().toUtf8());
+  if (qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
+    qputenv("XDG_CONFIG_HOME",
+            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).toUtf8());
+#endif
   app.setStyle("Fusion");
   app.setApplicationName("Orgness");
   QCommandLineParser parser;

@@ -8,10 +8,14 @@
 #include <cmath>
 #include <csignal>
 #include <cstdlib>
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include <unordered_set>
 #include <vector>
 
@@ -34,6 +38,7 @@ std::string_view TrimWs(std::string_view sv) {
   return sv;
 }
 
+#ifndef _WIN32
 void DrainFd(int fd, std::string& out, size_t max_bytes, bool& eof) {
   char buf[1024];
   while (true) {
@@ -75,6 +80,7 @@ void CloseFd(int& fd) {
   }
 }
 
+#endif
 bool ExtractFirstSecretLine(std::string_view raw,
                             std::string& out_key,
                             std::string& out_error) {
@@ -126,6 +132,21 @@ bool SecretCache::Resolve(std::string_view command,
     return false;
   }
 
+#ifdef _WIN32
+  win::Command command_line;
+  command_line.argv = {cmd};
+  command_line.stop = cancelled;
+  command_line.deadline = win::Clock::now() + std::chrono::milliseconds(timeout_ms);
+  command_line.output_limit = kMaxSecretStdoutBytes;
+  command_line.error_limit = kMaxSecretStderrBytes;
+  auto result = win::Execute(command_line);
+  if (result.code != 0 || result.out_cut) {
+    out_error = result.cancelled ? "cancelled" : result.timeout ? "api key command timed out"
+                                                              : "api key command failed";
+    return false;
+  }
+  std::string stdout_buf = std::move(result.out);
+#else
   int out_pipe[2] = {-1, -1};
   int err_pipe[2] = {-1, -1};
   if (::pipe(out_pipe) != 0) {
@@ -253,6 +274,7 @@ bool SecretCache::Resolve(std::string_view command,
     util::Log().error("secret: failed cmd='{}' err='{}'", cmd, out_error);
     return false;
   }
+#endif
   std::string key;
   if (!ExtractFirstSecretLine(stdout_buf, key, out_error)) {
     util::Log().error("secret: invalid output cmd='{}' err='{}'", cmd,

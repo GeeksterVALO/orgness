@@ -1,17 +1,21 @@
 #include "window.hpp"
 #include "source.hpp"
+#include "runtime.hpp"
 
 namespace desktop {
 Window::Window(QSettings& store) : store_(store) {
+  SetEnglish(store.value("english", false).toBool());
   prefs_.Load(store);
   profiles.Load(store);
   session.Reset();
+  ResetRuntime();
   c = Colors(prefs_.light);
   setObjectName("window");
   setMinimumSize(550, 440);
   setAcceptDrops(true);
   setStyleSheet(Style());
   auto* layout = Col(this, 0, 0, 0);
+  layout->setSizeConstraint(QLayout::SetNoConstraint);
   layout->addWidget(Header());
   splitter_ = Named(new QSplitter(Qt::Horizontal), "panes");
   splitter_->setHandleWidth(3);
@@ -87,6 +91,26 @@ Window::Window(QSettings& store) : store_(store) {
     int count = tabs_->count();
     if (count) tabs_->setCurrentIndex((tabs_->currentIndex() + count - 1) % count);
   });
+  WireCommands();
+  Shortcut(this, "Ctrl+G", [this] { CancelRun(); });
+  Shortcut(this, "Ctrl+Return", [this] { RequestTurn(true); });
+  Shortcut(this, "Ctrl+Enter", [this] { RequestTurn(true); });
+  Shortcut(this, "Alt+U", [this] { TogglePlan(); });
+  Shortcut(this, "Alt+R", [this] { Revert(); });
+  Shortcut(this, "Alt+S", [this] { Schedule(); });
+  Shortcut(this, "Alt+O", [this] { Agenda(); });
+  Shortcut(this, "Alt+K", [this] { EditTag("pin"); });
+  Shortcut(this, "Alt+X", [this] { EditTag("noexport"); });
+  Shortcut(this, "Alt+M", [this] {
+    Flush();
+    session.Merge();
+    Refresh();
+  });
+  Shortcut(this, "Alt+H", [this] { Sessions(); });
+  Shortcut(this, "Alt+F", [this] {
+    if (!SideVisible(0)) Toggle(0);
+    search_->setFocus();
+  });
   Shortcut(this, "Ctrl+O", [this] { OpenDialog(); });
   Shortcut(this, "Ctrl+P", [this] { Sessions(); });
   Shortcut(this, "Ctrl+S", [this] { SaveFile(); });
@@ -121,6 +145,7 @@ Window::Window(QSettings& store) : store_(store) {
   });
   Shortcut(this, "Alt+Z", [this] { Undo(false); });
   Shortcut(this, "Alt+Shift+Z", [this] { Undo(true); });
+  for (auto* child : findChildren<QWidget*>()) child->setProperty("staticUi", true);
   resize(prefs_.window.boundedTo(screen()->availableGeometry().size() - QSize(18, 65)));
   Refresh();
 }
@@ -136,9 +161,11 @@ QWidget* Window::Header() {
   file_ = Label("");
   file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   row->addWidget(file_, 1);
-  row->addWidget(Named(Btn("Сессии", "sessions", [this] { Sessions(); }), "sessionsButton"));
-  auto* open = Named(Btn("Открыть", "open", [this] { OpenDialog(); }), "openFile");
-  save_ = Btn("Сохранить", "save", [this] { SaveFile(); }, "secondary");
+  activity_ = Btn(Ui("Запуски"), "activity", [this] { ShowActivities(); });
+  row->addWidget(activity_);
+  row->addWidget(Named(Btn(Ui("Сессии"), "sessions", [this] { Sessions(); }), "sessionsButton"));
+  auto* open = Named(Btn(Ui("Открыть"), "open", [this] { OpenDialog(); }), "openFile");
+  save_ = Btn(Ui("Сохранить"), "save", [this] { SaveFile(); }, "secondary");
   row->addWidget(open);
   row->addWidget(save_);
   profile_ = Btn("", "profile", [this] {
@@ -148,13 +175,13 @@ QWidget* Window::Header() {
       SettingsPage();
   });
   row->addWidget(profile_);
-  theme_ = IconBtn("sun", "Сменить тему", "theme", [this] {
+  theme_ = IconBtn("sun", Ui("Сменить тему"), "theme", [this] {
     Flush();
     prefs_.light = !prefs_.light;
     Refresh();
     Store();
   });
-  settings_ = IconBtn("gear", "Настройки  Ctrl+,", "settings", [this] { SettingsPage(); });
+  settings_ = IconBtn("gear", Ui("Настройки  Ctrl+,"), "settings", [this] { SettingsPage(); });
   row->addWidget(theme_);
   row->addWidget(settings_);
   return frame;
@@ -174,7 +201,7 @@ QWidget* Window::Center() {
   tabs_->setIconSize({17, 17});
   tabs_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   top->addWidget(tabs_, 1);
-  top->addWidget(IconBtn("down", "Открытые вкладки", "tabs", [this] {
+  top->addWidget(IconBtn("down", Ui("Открытые вкладки"), "tabs", [this] {
     QMenu menu(this);
     for (const auto& id : session.tabs) {
       auto* n = session.doc.Find(id);
@@ -185,11 +212,11 @@ QWidget* Window::Center() {
   layout->addWidget(rail);
   auto* tools = RowIn(layout, 5);
   tools->setContentsMargins(10, 9, 10, 9);
-  left_ = IconBtn("left", "Дерево документа   Ctrl+[", "tree", [this] { Toggle(0); });
+  left_ = IconBtn("left", Ui("Дерево документа   Ctrl+["), "tree", [this] { Toggle(0); });
   tools->addWidget(left_);
   auto* tile = Frame("tile");
   auto* modes = Row(tile, 3, 3, 2);
-  reading_ = Btn(" Чтение", "reading", [this] { SetMode(false); }, "mode");
+  reading_ = Btn(Ui(" Чтение"), "reading", [this] { SetMode(false); }, "mode");
   org_ = Btn(" Org", "org", [this] { SetMode(true); }, "mode");
   for (auto b : {reading_, org_}) {
     b->setCheckable(true);
@@ -197,19 +224,19 @@ QWidget* Window::Center() {
   }
   tools->addWidget(tile);
   tools->addStretch();
-  auto* next = Btn("+ Ход", "continue", [this] { NewTurn(false); }, "secondary");
-  next->setToolTip("Продолжить   Ctrl+N");
+  auto* next = Btn(Ui("+ Ход"), "continue", [this] { NewTurn(false); }, "secondary");
+  next->setToolTip(Ui("Продолжить   Ctrl+N"));
   tools->addWidget(next);
-  auto* branch = IconBtn("branch", "Новая ветка   Ctrl+B", "branch", [this] { NewTurn(true); });
+  auto* branch = IconBtn("branch", Ui("Новая ветка   Ctrl+B"), "branch", [this] { NewTurn(true); });
   tools->addWidget(branch);
-  tools->addWidget(IconBtn("more", "Действия с узлом", "actions", [this] { NodeMenu(); }));
-  right_ = IconBtn("right", "Контекст   Ctrl+]", "context", [this] { Toggle(1); });
+  tools->addWidget(IconBtn("more", Ui("Действия с узлом"), "actions", [this] { NodeMenu(); }));
+  right_ = IconBtn("right", Ui("Контекст   Ctrl+]"), "context", [this] { Toggle(1); });
   tools->addWidget(right_);
   Rule(layout);
   stack_ = new QStackedWidget;
   history_ = Named(Scroll(Frame()), "readingPage");
   source_ = Named(new OrgEditor, "source");
-  source_->setPlaceholderText("Введите текст Org или создайте первый ход через Ctrl+N");
+  source_->setPlaceholderText(Ui("Введите текст Org или создайте первый ход через Ctrl+N"));
   stack_->addWidget(history_);
   stack_->addWidget(source_);
   layout->addWidget(stack_, 1);
@@ -222,19 +249,44 @@ QWidget* Window::Center() {
   draft_ = Label("");
   draft_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   header->addWidget(draft_, 1);
-  header->addWidget(IconBtn("edit", "Изменить заголовок", "rename", [this] { Rename(); }));
+  header->addWidget(IconBtn("edit", Ui("Изменить заголовок"), "rename", [this] { Rename(); }));
   editor_ = Named(new QPlainTextEdit, "editor");
-  editor_->setPlaceholderText("Введите сообщение…");
+  editor_->setPlaceholderText(Ui("Введите сообщение…"));
   editor_->setTabChangesFocus(true);
   form->addWidget(editor_);
   auto* tray = RowIn(form);
-  tray->addWidget(Btn("Контекст", "preview", [this] { RequestTurn(false); }));
+  tray->addWidget(
+      IconBtn("attach", Ui("Прикрепить файл   Alt+A"), "attach", [this] { Attach(false); }));
+  tray->addWidget(Btn(Ui("Контекст"), "preview", [this] { RequestTurn(false); }));
+  plan_button_ = Btn(Ui("План"), "plan", [this] { TogglePlan(); }, "mode");
+  plan_button_->setCheckable(true);
+  plan_button_->setToolTip(Ui("Режим планирования · Alt+U"));
+  tray->addWidget(plan_button_);
   tray->addStretch();
-  send_ = Btn(" Отправить", "send", [this] { RequestTurn(true); }, "primary");
+  send_ = Btn(Ui(" Отправить"), "send", [this] { RequestTurn(true); }, "primary");
   tray->addWidget(send_);
   return center;
 }
 
+void Window::Language() {
+  Flush();
+  SetEnglish(!English());
+  store_.setValue("english", English());
+  for (auto* child : findChildren<QWidget*>()) {
+    if (!child->property("staticUi").toBool() || child == profile_) continue;
+    if (auto* button = qobject_cast<QPushButton*>(child)) {
+      button->setText(SwitchLabel(button->text()));
+      button->setToolTip(SwitchLabel(button->toolTip()));
+    }
+    if (auto* label = qobject_cast<QLabel*>(child);
+        label && label != file_ && label != draft_ && label != status_ && label != tokens_)
+      label->setText(SwitchLabel(label->text()));
+  }
+  search_->setPlaceholderText(SwitchLabel(search_->placeholderText()));
+  source_->setPlaceholderText(SwitchLabel(source_->placeholderText()));
+  editor_->setPlaceholderText(SwitchLabel(editor_->placeholderText()));
+  Refresh();
+}
 void Window::Changed() {
   if (loading_) return;
   follow_.stop();
@@ -279,7 +331,7 @@ void Window::SyncTabs() {
     tabs_->setTabToolTip(index, title);
     if (id == session.current) active = index;
   }
-  if (!tabs_->count()) tabs_->addTab("Документ");
+  if (!tabs_->count()) tabs_->addTab(Ui("Документ"));
   tabs_->setTabsClosable(tabs_->count() > 1);
   tabs_->setCurrentIndex(active);
 }
@@ -311,7 +363,7 @@ void Window::Refresh(bool rebuildTree) {
   auto* node = session.Node();
   const bool raw = prefs_.org_mode;
   stack_->setCurrentIndex(raw ? 1 : 0);
-  compose_->setVisible(!raw && session.Editable());
+  compose_->setVisible(!raw && session.Editable() && !runtime_->jobs.contains(session.current));
   send_->setVisible(session.Prompt());
   editor_->setStyleSheet("font-size:" + Number(prefs_.text) + "px;color:" + c.text);
   if (raw) {
@@ -386,9 +438,10 @@ void Window::Fit() {
   file_->setVisible(width() > 720);
   findChild<QPushButton*>("sessionsButton")->setVisible(width() >= 850);
   findChild<QPushButton*>("openFile")->setVisible(width() >= 700);
-  profile_->setMaximumWidth(width() < 720 ? 155 : 220);
+  profile_->setMaximumWidth(width() < 720 ? (Busy() ? 90 : 155) : 220);
   profile_->setText(profile_->fontMetrics().elidedText(profile_->toolTip(), Qt::ElideRight,
                                                        profile_->maximumWidth() - 54));
+  RefreshActivity();
   PlaceDrawer();
   FitEditor();
   QTimer::singleShot(0, this, [this] {

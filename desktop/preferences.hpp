@@ -5,12 +5,20 @@
 namespace desktop {
 struct Preferences {
   bool light = false, org_mode = false, left = true, right = true;
+  bool tools = false, notes = false, auto_summary = false, media = false;
+  bool trusted = false, auto_title = false;
   int text = 17, tree = 304, context = 336;
   QSize window{1440, 930};
   S folder;
   bool operator==(const Preferences&) const = default;
   void Load(QSettings& s) {
     folder = s.value("folder", QDir::homePath()).toString();
+    trusted = s.value("trusted", false).toBool();
+    tools = s.value("tools", false).toBool();
+    notes = s.value("notes", false).toBool();
+    auto_title = s.value("autoTitle", false).toBool();
+    auto_summary = s.value("autoSummary", false).toBool();
+    media = s.value("media", false).toBool();
     light = s.value("light", false).toBool();
     org_mode = s.value("org", false).toBool();
     left = s.value("left", true).toBool();
@@ -22,6 +30,12 @@ struct Preferences {
   }
   void Save(QSettings& s) const {
     s.setValue("folder", folder);
+    s.setValue("tools", tools);
+    s.setValue("trusted", trusted);
+    s.setValue("notes", notes);
+    s.setValue("autoTitle", auto_title);
+    s.setValue("autoSummary", auto_summary);
+    s.setValue("media", media);
     s.setValue("light", light);
     s.setValue("org", org_mode);
     s.setValue("left", left);
@@ -34,7 +48,9 @@ struct Preferences {
   }
 };
 
-inline const QStringList protocols{"Anthropic Messages", "OpenAI Chat", "Совместимый с OpenAI"};
+inline QStringList Protocols() {
+  return {"Anthropic Messages", "OpenAI Chat", Ui("Совместимый с OpenAI")};
+}
 inline const QStringList endpoints{"https://api.anthropic.com/v1", "https://api.openai.com/v1",
                                    "http://localhost:11434/v1"};
 inline const QStringList agents{"Codex", "Claude Code", "Antigravity"};
@@ -81,15 +97,15 @@ struct Profile {
     static const QRegularExpression id("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$");
     static const QRegularExpression model_id("^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,158}$");
     if (!id.match(name).hasMatch() || name.compare("none", Qt::CaseInsensitive) == 0)
-      return "Для имени используйте латиницу, цифры, дефис, точку и подчёркивание.";
-    if (!model_id.match(model).hasMatch()) return "Введите идентификатор модели без пробелов.";
+      return Ui("Для имени используйте латиницу, цифры, дефис, точку и подчёркивание.");
+    if (!model_id.match(model).hasMatch()) return Ui("Введите идентификатор модели без пробелов.");
     const QUrl u(url, QUrl::StrictMode);
     if (!u.isValid() || u.host().isEmpty() || !u.userInfo().isEmpty() || u.hasQuery() ||
         u.hasFragment() || (u.scheme() != "https" && u.scheme() != "http") || url.contains('\n'))
-      return "Укажите адрес HTTP(S) без логина, ключей и параметров.";
+      return Ui("Укажите адрес HTTP(S) без логина, ключей и параметров.");
     if (limit < 1024 || limit > 10000000 || threshold < 11 || threshold > 99 || provider < 0 ||
         provider > 2)
-      return "Проверьте параметры модели.";
+      return Ui("Проверьте параметры модели.");
     return {};
   }
 };
@@ -153,6 +169,10 @@ struct Catalog {
     auto result = llm::ParseGlobalConfig(text.toStdString());
     auto shared = Shared();
     result.defaults = shared.defaults;
+    result.permission_lines = shared.permission_lines;
+    result.mcp_servers = shared.mcp_servers;
+    result.hooks = shared.hooks;
+    result.web_search_props = shared.web_search_props;
     if (!fallback.isEmpty()) result.defaults.emplace_back("PROFILE", fallback.toStdString());
     result.profiles.insert(result.profiles.end(), shared.profiles.begin(), shared.profiles.end());
     return result;
@@ -181,8 +201,8 @@ struct Catalog {
     if (!error.isEmpty()) return error;
     for (int i = 0; i < items.size(); i++)
       if (i != edited && items[i].name.compare(p.name, Qt::CaseInsensitive) == 0)
-        return "Профиль с таким именем уже существует.";
-    if (Shared().FindProfile(p.name.toStdString())) return "Имя уже используется в config.org.";
+        return Ui("Профиль с таким именем уже существует.");
+    if (Shared().FindProfile(p.name.toStdString())) return Ui("Имя уже используется в config.org.");
     return {};
   }
 };

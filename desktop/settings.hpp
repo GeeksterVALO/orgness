@@ -36,7 +36,7 @@ class ProfileDialog : public QDialog {
  public:
   Profile value;
   ProfileDialog(QWidget* owner, const Catalog& catalog, int edit, int copy = -1) : QDialog(owner) {
-    setWindowTitle(edit < 0 ? "Добавить профиль" : "Настроить профиль");
+    setWindowTitle(edit < 0 ? Ui("Добавить профиль") : Ui("Настроить профиль"));
     auto* layout = Col(this, 20, 16, 14);
     auto* page = Frame();
     auto* form = Col(page, 2, 2, 13);
@@ -50,17 +50,17 @@ class ProfileDialog : public QDialog {
       value.provider = 1;
       value.url = endpoints[1];
     }
-    auto* type = Combo("protocol", protocols, value.provider);
-    Field(form, "Протокол", type);
+    auto* type = Combo("protocol", Protocols(), value.provider);
+    Field(form, Ui("Протокол"), type);
     auto* name = Named(new QLineEdit(value.name), "name");
     name->setReadOnly(edit >= 0);
-    Field(form, "Имя профиля", name);
+    Field(form, Ui("Имя профиля"), name);
     auto* url = Named(new QLineEdit(value.url), "url");
-    Field(form, "Базовый адрес API", url, "Без логина, ключа и параметров запроса.");
+    Field(form, Ui("Базовый адрес API"), url, Ui("Без логина, ключа и параметров запроса."));
     auto* model = Named(new QLineEdit(value.model), "model");
-    Field(form, "Модель", model);
-    auto* auth = Combo("auth", {"Без ключа", "Запрашивать ключ при отправке"}, value.auth);
-    Field(form, "Авторизация", auth, "Ключ не записывается на диск.");
+    Field(form, Ui("Модель"), model);
+    auto* auth = Combo("auth", {Ui("Без ключа"), Ui("Запрашивать ключ при отправке")}, value.auth);
+    Field(form, Ui("Авторизация"), auth, Ui("Ключ не записывается на диск."));
     auto* limit = Named(new QSpinBox, "limit");
     limit->setRange(1024, 10000000);
     limit->setValue(value.limit);
@@ -68,8 +68,8 @@ class ProfileDialog : public QDialog {
     threshold->setRange(11, 99);
     threshold->setSuffix(" %");
     threshold->setValue(value.threshold);
-    Field(form, "Окно контекста в токенах", limit);
-    Field(form, "Порог сжатия", threshold);
+    Field(form, Ui("Окно контекста в токенах"), limit);
+    Field(form, Ui("Порог сжатия"), threshold);
     auto* error = Paragraph("", 14, c.warning);
     layout->addWidget(error);
     connect(type, &QComboBox::currentIndexChanged, this, [=](int index) {
@@ -78,9 +78,9 @@ class ProfileDialog : public QDialog {
     });
     auto* row = RowIn(layout);
     row->addStretch();
-    row->addWidget(Btn("Отмена", "cancel", [this] { reject(); }));
+    row->addWidget(Btn(Ui("Отмена"), "cancel", [this] { reject(); }));
     row->addWidget(Btn(
-        "Готово", "saveProfile",
+        Ui("Готово"), "saveProfile",
         [=, this, &catalog] {
           value = {name->text().trimmed(), model->text().trimmed(),   url->text().trimmed(),
                    type->currentIndex(),   auth->currentIndex() == 1, limit->value(),
@@ -103,16 +103,16 @@ class Settings : public QDialog {
   Catalog catalog;
   Settings(QWidget* owner, const Preferences& current, const Catalog& existing, int start = 0)
       : QDialog(owner), prefs(current), catalog(existing), page_(start) {
-    setWindowTitle("Настройки");
+    setWindowTitle(Ui("Настройки"));
     auto* root = Row(this, 0, 0, 0);
     root->setSizeConstraint(QLayout::SetNoConstraint);
     sidebar_ = Frame("rail");
     auto* side = Col(sidebar_, 15, 20, 14);
     auto* head = RowIn(side);
     head->addWidget(Glyph("gear", c.mint, 24));
-    head->addWidget(Label("Настройки", 20, c.text, true), 1);
+    head->addWidget(Label(Ui("Настройки"), 20, c.text, true), 1);
     search_ = Named(new QLineEdit, "search");
-    search_->setPlaceholderText("Найти настройку");
+    search_->setPlaceholderText(Ui("Найти настройку"));
     search_->setClearButtonEnabled(true);
     side->addWidget(search_);
     auto* nav = Frame("rail");
@@ -124,7 +124,7 @@ class Settings : public QDialog {
       buttons->addWidget(entry);
       if (i == 1) Rule(buttons);
     }
-    empty_ = Paragraph("Совпадений нет", 14, c.muted);
+    empty_ = Paragraph(Ui("Совпадений нет"), 14, c.muted);
     buttons->addWidget(empty_);
     empty_->hide();
     buttons->addStretch();
@@ -134,21 +134,21 @@ class Settings : public QDialog {
     content_ = Frame();
     auto* right = Col(content_, 18, 17, 14);
     auto* top = RowIn(right);
-    back_ = IconBtn("left", "Разделы", "menu", [this] {
+    back_ = IconBtn("left", Ui("Разделы"), "menu", [this] {
       menu_ = true;
       Arrange();
     });
     top->addWidget(back_);
     title_ = Label("", 21, c.text, true, true);
     top->addWidget(title_, 1);
-    top->addWidget(IconBtn("close", "Закрыть", "close", [this] { reject(); }));
+    top->addWidget(IconBtn("close", Ui("Закрыть"), "close", [this] { reject(); }));
     Rule(right);
     body_ = Scroll(Frame());
     right->addWidget(body_, 1);
     auto* actions = RowIn(right);
     actions->addStretch();
-    actions->addWidget(Btn("Отмена", "cancel", [this] { reject(); }, "secondary"));
-    actions->addWidget(Btn("Применить", "apply", [this] { accept(); }, "primary"));
+    actions->addWidget(Btn(Ui("Отмена"), "cancel", [this] { reject(); }, "secondary"));
+    actions->addWidget(Btn(Ui("Применить"), "apply", [this] { accept(); }, "primary"));
     root->addWidget(content_, 1);
     connect(search_, &QLineEdit::textChanged, this, [this](S input) {
       int count = 0;
@@ -196,12 +196,15 @@ class Settings : public QDialog {
   }
 
  private:
-  const QStringList titles_{"Локальные агенты", "Профили API", "Внешний вид", "Сессии", "Клавиши"};
-  const QStringList terms_{"codex кодекс claude клод agy antigravity acp",
-                           "модель ключ адрес сервер подключение окно порог сжатие токены",
-                           "тема светлая тёмная размер текст шрифт масштаб чтение org панели",
-                           "файл каталог папка", "горячие сочетания"};
-  const QStringList icons_{"branch", "plug", "sun", "outline", "keys"};
+  const QStringList titles_{Ui("Локальные агенты"), Ui("Профили API"), Ui("Внешний вид"),
+                            Ui("Сессии"),           Ui("Клавиши"),     Ui("Инструменты")};
+  const QStringList terms_{Ui("codex кодекс claude клод agy antigravity acp"),
+                           Ui("модель ключ адрес сервер подключение окно порог сжатие токены"),
+                           Ui("тема светлая тёмная размер текст шрифт масштаб чтение org панели"),
+                           Ui("файл каталог папка"),
+                           Ui("горячие сочетания"),
+                           Ui("MCP tools план сжатие память права хуки агенты файлы медиа")};
+  const QStringList icons_{"branch", "plug", "sun", "outline", "keys", "shield"};
   int page_;
   bool menu_ = false;
   QFrame *sidebar_, *content_;
@@ -238,32 +241,57 @@ class Settings : public QDialog {
       auto* row = RowIn(list);
       row->addWidget(folder);
       row->addWidget(Btn(
-          "Выбрать папку", "folder",
+          Ui("Выбрать папку"), "folder",
           [this, folder] {
-            auto path = QFileDialog::getExistingDirectory(this, "Папка сессий", folder->text());
+            auto path = QFileDialog::getExistingDirectory(this, Ui("Папка сессий"), folder->text());
             if (!path.isEmpty()) folder->setText(path);
           },
           "secondary"));
       connect(folder, &QLineEdit::textChanged, folder, [this](S path) { prefs.folder = path; });
-      list->addWidget(
-          Paragraph("Начальная папка при открытии и сохранении файлов. Изменение папки не "
-                    "переносит документы.",
-                    14, c.muted));
+      list->addWidget(Paragraph(Ui("Начальная папка при открытии и сохранении файлов. Изменение "
+                                   "папки не переносит документы."),
+                                14, c.muted));
+    }
+    if (index == 5) {
+      auto flag = [&](S label, S id, bool& value, S detail) {
+        auto* box = Named(new QCheckBox(label), id);
+        box->setChecked(value);
+        connect(box, &QCheckBox::toggled, box, [&value](bool checked) { value = checked; });
+        list->addWidget(box);
+        list->addWidget(Paragraph(detail, 13, c.muted));
+      };
+      flag(Ui("Инструменты Orgness для API"), "tools", prefs.tools,
+           Ui("Даёт модели доступ на чтение рабочей папки. Для изменений и команд используются "
+              "правила config.org и запросы разрешения. Alt+U включает режим плана."));
+      flag(Ui("Инструкции и память"), "notes", prefs.notes,
+           Ui("Добавлять AGENTS.org и фрагмент memory.org в контекст. Состав виден до отправки."));
+      flag(Ui("Доверять интеграциям config.org"), "trusted", prefs.trusted,
+           Ui("Разрешает запуск MCP и хуков, а также получение ключей через команды общих "
+              "профилей. Подключайте только проверенную конфигурацию."));
+      flag(Ui("Создавать заголовки ответов"), "autoTitle", prefs.auto_title,
+           Ui("Для заголовка каждого ответа будет отправлен отдельный запрос к API."));
+      flag(Ui("Автоматически создавать SUMMARY"), "autoSummary", prefs.auto_summary,
+           Ui("Дополнительный запрос после достижения порога заполнения окна API."));
+      flag(Ui("Показывать вложения"), "media", prefs.media,
+           Ui("Показывает локальные изображения из папки сессии. Отправка изображений "
+              "подтверждается отдельно."));
+      list->addWidget(Paragraph(Ui("Общий файл   ") + Catalog::SharedFile(), 13, c.muted));
     }
     if (index == 4)
       for (S hint :
-           {"Ctrl+O    Открыть", "Ctrl+S    Сохранить", "Ctrl+Shift+N    Новая сессия",
-            "Ctrl+P    Сессии", "Ctrl+N    Продолжить", "Ctrl+B    Новая ветка",
-            "Ctrl+Tab    Сменить вкладку", "Ctrl+1 / Ctrl+2    Чтение / Org", "Ctrl+F    Поиск",
-            "Alt+G    Профиль API", "Alt+Enter    Просмотреть и отправить", "Ctrl+,    Настройки"})
+           {Ui("Ctrl+O    Открыть"), Ui("Ctrl+S    Сохранить"), Ui("Ctrl+Shift+N    Новая сессия"),
+            Ui("Ctrl+P    Сессии"), Ui("Ctrl+N    Продолжить"), Ui("Ctrl+B    Новая ветка"),
+            Ui("Ctrl+Tab    Сменить вкладку"), Ui("Ctrl+1 / Ctrl+2    Чтение / Org"),
+            Ui("Ctrl+F    Поиск"), Ui("Alt+G    Профиль API"),
+            Ui("Alt+Enter    Просмотреть и отправить"), Ui("Ctrl+,    Настройки")})
         list->addWidget(Label(hint));
     list->addStretch();
     Replace(body_, frame);
   }
   void Agents(QBoxLayout* list) {
     auto* row = RowIn(list);
-    row->addWidget(Label("На этом компьютере", 16, c.text, true, true), 1);
-    row->addWidget(Btn("Обновить", "refresh", [this] { Visit(0); }, "secondary"));
+    row->addWidget(Label(Ui("На этом компьютере"), 16, c.text, true, true), 1);
+    row->addWidget(Btn(Ui("Обновить"), "refresh", [this] { Visit(0); }, "secondary"));
     for (int i = 0; i < 3; i++) {
       auto path = catalog.Executable(i);
       bool exists = QFileInfo(path).isFile() && QFileInfo(path).isExecutable();
@@ -274,9 +302,10 @@ class Settings : public QDialog {
       symbol->setPixmap(TerminalIcon(c.Accent(i)).pixmap(24, 24));
       head->addWidget(symbol);
       head->addWidget(Label(agents[i], 16, c.text, true), 1);
-      head->addWidget(Label(exists ? "● Найден" : "Не найден", 13, exists ? c.mint : c.muted));
+      head->addWidget(
+          Label(exists ? Ui("● Найден") : Ui("Не найден"), 13, exists ? c.mint : c.muted));
       auto* pick = Btn(
-          catalog.agent == i ? "Выбран" : "Выбрать", "agent" + Number(i),
+          catalog.agent == i ? Ui("Выбран") : Ui("Выбрать"), "agent" + Number(i),
           [this, i] {
             catalog.agent = catalog.agent == i ? -1 : i;
             Visit(0);
@@ -287,31 +316,31 @@ class Settings : public QDialog {
       pick->setEnabled(exists || catalog.agent == i);
       head->addWidget(pick);
       auto* pathRow = RowIn(l);
-      auto* location = Paragraph(path.isEmpty() ? "Укажите исполняемый файл " + commands[i]
+      auto* location = Paragraph(path.isEmpty() ? Ui("Укажите исполняемый файл ") + commands[i]
                                                 : QDir::toNativeSeparators(path),
                                  13, c.muted);
       location->setTextInteractionFlags(Qt::TextSelectableByMouse);
       pathRow->addWidget(location, 1);
-      pathRow->addWidget(Btn("Путь…", "binary", [this, i] {
-        auto chosen = QFileDialog::getOpenFileName(this, "Исполняемый файл " + agents[i]);
+      pathRow->addWidget(Btn(Ui("Путь…"), "binary", [this, i] {
+        auto chosen = QFileDialog::getOpenFileName(this, Ui("Исполняемый файл ") + agents[i]);
         if (!chosen.isEmpty()) {
           catalog.paths[i] = chosen;
           Visit(0);
         }
       }));
       if (!catalog.paths[i].isEmpty())
-        pathRow->addWidget(Btn("Сброс", "resetBinary", [this, i] {
+        pathRow->addWidget(Btn(Ui("Сброс"), "resetBinary", [this, i] {
           catalog.paths[i].clear();
           Visit(0);
         }));
       list->addWidget(card);
     }
-    list->addWidget(Paragraph(
-        "Программа запускается только при отправке. Выполните вход в самом агенте. Каждый запрос "
-        "получает контекст выбранной ветки. Статус установки не подтверждает авторизацию.",
-        14, c.muted));
+    list->addWidget(Paragraph(Ui("Программа запускается только при отправке. Выполните вход в "
+                                 "самом агенте. Каждый запрос получает контекст выбранной ветки. "
+                                 "Статус установки не подтверждает авторизацию."),
+                              14, c.muted));
     list->addWidget(Btn(
-        catalog.agent < 0 ? "Используются профили API" : "Переключиться на API", "useApi",
+        catalog.agent < 0 ? Ui("Используются профили API") : Ui("Переключиться на API"), "useApi",
         [this] {
           catalog.agent = -1;
           Visit(1);
@@ -330,20 +359,20 @@ class Settings : public QDialog {
   }
   void Profiles(QBoxLayout* list) {
     auto* row = RowIn(list);
-    row->addWidget(Label("Профили", 16, c.text, true), 1);
-    row->addWidget(Btn("+  Добавить", "add", [this] { EditProfile(-1); }, "primary"));
+    row->addWidget(Label(Ui("Профили"), 16, c.text, true), 1);
+    row->addWidget(Btn(Ui("+  Добавить"), "add", [this] { EditProfile(-1); }, "primary"));
     auto names = catalog.Names();
     const auto global = Catalog::Shared();
     for (const auto& item : global.profiles) names << Q(item.name);
     if (!names.isEmpty()) {
-      auto* select = Combo("fallback", QStringList{"Из config.org"} + names,
+      auto* select = Combo("fallback", QStringList{Ui("Из config.org")} + names,
                            int(names.indexOf(catalog.fallback)) + 1);
       connect(select, &QComboBox::currentIndexChanged, select, [this, select](int i) {
         catalog.fallback = i ? select->currentText() : S();
         catalog.agent = -1;
       });
-      Field(list, "По умолчанию", select,
-            "Назначение для конкретной сессии или узла доступно по Alt+G.");
+      Field(list, Ui("По умолчанию"), select,
+            Ui("Назначение для конкретной сессии или узла доступно по Alt+G."));
     }
     for (int i = 0; i < catalog.items.size(); i++) {
       const auto& p = catalog.items[i];
@@ -351,19 +380,20 @@ class Settings : public QDialog {
       auto* col = Col(box, 13, 11, 7);
       auto* head = RowIn(col);
       head->addWidget(Label(p.name, 15, c.text, true, true), 1);
-      head->addWidget(Btn("Настроить", "edit", [this, i] { EditProfile(i); }, "secondary"));
+      head->addWidget(Btn(Ui("Настроить"), "edit", [this, i] { EditProfile(i); }, "secondary"));
       auto* menu = new QMenu(box);
-      menu->addAction("Дублировать", this, [this, i] { EditProfile(-1, i); });
-      menu->addAction("Удалить", this, [this, i] {
-        if (QMessageBox::question(
-                this, "Удалить профиль", "Документы, использующие профиль, останутся без него.",
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+      menu->addAction(Ui("Дублировать"), this, [this, i] { EditProfile(-1, i); });
+      menu->addAction(Ui("Удалить"), this, [this, i] {
+        if (QMessageBox::question(this, Ui("Удалить профиль"),
+                                  Ui("Документы, использующие профиль, останутся без него."),
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
           return;
         if (catalog.fallback == catalog.items[i].name) catalog.fallback.clear();
         catalog.items.removeAt(i);
         Visit(1);
       });
-      auto* more = IconBtn("more", "Действия", "more", {});
+      auto* more = IconBtn("more", Ui("Действия"), "more", {});
       more->setMenu(menu);
       head->addWidget(more);
       col->addWidget(Paragraph(p.model + "   ·   " + p.url, 13, c.muted));
@@ -371,34 +401,35 @@ class Settings : public QDialog {
     }
     for (auto& profile : global.profiles)
       list->addWidget(Paragraph(Q(profile.name) + "   ·   config.org", 14, c.muted));
-    list->addWidget(Paragraph("Профили GUI сохраняются отдельно. Общие профили читаются из " +
+    list->addWidget(Paragraph(Ui("Профили GUI сохраняются отдельно. Общие профили читаются из ") +
                                   Catalog::SharedFile() +
-                                  ". Команды получения ключей из файлов не исполняются.",
+                                  Ui(". Команды получения ключей из файлов не исполняются."),
                               13, c.muted));
   }
   void Appearance(QBoxLayout* list) {
-    auto* theme = Combo("palette", {"Графит", "Бумага"}, prefs.light);
+    auto* theme = Combo("palette", {Ui("Графит"), Ui("Бумага")}, prefs.light);
     connect(theme, &QComboBox::currentIndexChanged, theme, [this](int i) { prefs.light = i; });
-    Field(list, "Тема", theme);
-    auto* mode = Combo("mode", {"Чтение", "Org"}, prefs.org_mode);
+    Field(list, Ui("Тема"), theme);
+    auto* mode = Combo("mode", {Ui("Чтение"), "Org"}, prefs.org_mode);
     connect(mode, &QComboBox::currentIndexChanged, mode, [this](int i) { prefs.org_mode = i; });
-    Field(list, "Режим документа", mode);
+    Field(list, Ui("Режим документа"), mode);
     auto* font = Named(new QSpinBox, "font");
     font->setRange(14, 23);
     font->setSuffix(" px");
     font->setValue(prefs.text);
-    Field(list, "Размер текста", font);
-    auto* sample = Paragraph("Так будет выглядеть текст диалога.", prefs.text, c.text);
+    Field(list, Ui("Размер текста"), font);
+    auto* sample = Paragraph(Ui("Так будет выглядеть текст диалога."), prefs.text, c.text);
     connect(font, &QSpinBox::valueChanged, font, [this, sample](int n) {
       prefs.text = n;
       sample->setStyleSheet("font-size:" + Number(n) + "px;color:" + c.text);
     });
     list->addWidget(sample);
     Rule(list);
-    list->addWidget(Paragraph(
-        "Масштаб окна задаёт система. Ширина панелей сохраняется при перезапуске.", 14, c.muted));
+    list->addWidget(
+        Paragraph(Ui("Масштаб окна задаёт система. Ширина панелей сохраняется при перезапуске."),
+                  14, c.muted));
     list->addWidget(Btn(
-        "Восстановить панели", "reset",
+        Ui("Восстановить панели"), "reset",
         [this] {
           prefs.tree = 304;
           prefs.context = 336;

@@ -243,7 +243,18 @@ inline QIcon Symbol(S key, S color) {
   p.setPen(QPen(QColor(color), 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
   auto line = [&](int a, int b, int x, int y) { p.drawLine(a, b, x, y); };
   auto circle = [&](int a, int b, int r) { p.drawEllipse(QPoint(a, b), r, r); };
-  if (key == "gear") {
+  if (key == "attach") {
+    QPainterPath clip(QPointF(7, 13));
+    clip.lineTo(15, 5);
+    clip.cubicTo(20, 0, 25, 6, 20, 11);
+    clip.lineTo(11, 20);
+    clip.cubicTo(5, 26, -2, 18, 4, 12);
+    clip.lineTo(13, 3);
+    clip.moveTo(7, 13);
+    clip.cubicTo(4, 16, 7, 19, 10, 16);
+    clip.lineTo(17, 9);
+    p.drawPath(clip);
+  } else if (key == "gear") {
     circle(12, 12, 3);
     QPolygonF ring;
     for (int i = 0; i < 32; ++i) {

@@ -1,4 +1,6 @@
 #include "window.hpp"
+#include "blocks.hpp"
+#include "runtime.hpp"
 #include "org/sparse_filter.hpp"
 
 namespace desktop {
@@ -19,63 +21,19 @@ S Prop(const org::OrgNode& node, std::string_view key) {
   auto value = org::GetProperty(node, key);
   return value ? Q(*value) : S();
 }
-void TextBlock(QBoxLayout* layout, const S& value, int px, bool code) {
-  if (value.isEmpty()) return;
-  if (!code) {
-    auto* label = Paragraph(value, px, c.soft);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    layout->addWidget(label);
-    return;
-  }
-  auto* box = Frame("tile");
-  auto* col = Col(box, 12, 8, 4);
-  auto* head = RowIn(col);
-  head->addWidget(Label("Код", 13, c.blue, true), 1);
-  head->addWidget(
-      Btn("Копировать", "copy", [value] { QApplication::clipboard()->setText(value); }));
-  Rule(col);
-  auto* text = new QPlainTextEdit(value);
-  text->setReadOnly(true);
-  text->setLineWrapMode(QPlainTextEdit::NoWrap);
-  text->setStyleSheet(
-      "font-family: Consolas,'DejaVu Sans Mono',monospace;font-size:" + Number(px - 2) + "px;");
-  text->setFixedHeight(text->fontMetrics().lineSpacing() * qMin(18, text->blockCount()) + 28);
-  col->addWidget(text);
-  layout->addWidget(box);
-}
-void Body(QBoxLayout* layout, S text, int px) {
-  QStringList parts;
-  S end;
-  auto finish = [&] {
-    TextBlock(layout, parts.join('\n').trimmed(), px, !end.isEmpty());
-    parts.clear();
-  };
-  for (auto line : text.split('\n')) {
-    S marker = line.trimmed().toLower();
-    if (end.isEmpty() && (marker.startsWith("#+begin_src") || marker.startsWith("```"))) {
-      finish();
-      end = marker.startsWith("#+") ? "#+end_src" : "```";
-    } else if (!end.isEmpty() && marker == end) {
-      finish();
-      end.clear();
-    } else
-      parts << line;
-  }
-  finish();
-}
 }  // namespace
 
 QWidget* Window::Sidebar() {
   auto* frame = Frame("rail");
   auto* layout = Col(frame, 12, 14, 12);
   auto* head = RowIn(layout);
-  auto* heading = Label("Структура файла", 16, c.text, true);
+  auto* heading = Label(Ui("Структура файла"), 16, c.text, true);
   heading->setObjectName("outlineHeading");
   head->addWidget(heading, 1);
-  head->addWidget(IconBtn("left", "Свернуть дерево", "hideTree", [this] { Toggle(0); }));
+  head->addWidget(IconBtn("left", Ui("Свернуть дерево"), "hideTree", [this] { Toggle(0); }));
   search_ = Named(new QLineEdit, "search");
   search_->setClearButtonEnabled(true);
-  search_->setPlaceholderText("Поиск по документу    Ctrl+F");
+  search_->setPlaceholderText(Ui("Поиск по документу    Ctrl+F"));
   layout->addWidget(search_);
   tree_ = Named(new QTreeWidget, "outline");
   tree_->setHeaderHidden(true);
@@ -113,7 +71,7 @@ QWidget* Window::Sidebar() {
     Select(it == hits.end() || ++it == hits.end() ? hits.front() : *it);
   });
   Rule(layout);
-  layout->addWidget(Btn("Расписание", "agenda", [this] { Agenda(); }, "secondary"));
+  layout->addWidget(Btn(Ui("Расписание"), "agenda", [this] { Agenda(); }, "secondary"));
   return frame;
 }
 void Window::FillTree() {
@@ -173,24 +131,26 @@ QWidget* Window::Reading() {
   auto* body = Col(panel, 3, 2, 14);
   auto path = session.PathToNode();
   const auto px = prefs_.text;
-  if (session.Editable() && !path.empty()) path.pop_back();
+  if (session.Editable() && !path.empty() && !runtime_->jobs.contains(session.current))
+    path.pop_back();
   if (path.empty()) {
     auto title = session.doc.GetFileKeyword("TITLE");
     body->addWidget(Label(title ? Q(*title) : session.Name(), px + 9, c.text, true, true));
     if (!session.Node()) {
       Body(body, Q(session.doc.raw_source), px);
-      body->addWidget(Btn("+ Первый ход", "first", [this] { NewTurn(false); }, "secondary"));
+      body->addWidget(Btn(Ui("+ Первый ход"), "first", [this] { NewTurn(false); }, "secondary"));
     } else {
-      body->addWidget(Paragraph(
-          "Текст выбранного узла можно изменить в редакторе ниже. Ctrl+B создаёт отдельную ветку.",
-          px, c.muted));
+      body->addWidget(Paragraph(Ui("Текст выбранного узла можно изменить в редакторе ниже. Ctrl+B "
+                                   "создаёт отдельную ветку."),
+                                px, c.muted));
     }
     body->addStretch();
   }
   if (path.size() > 2) {
     auto* history = Frame("card");
     auto* items = Col(history, 10, 7, 5);
-    auto* toggle = Btn("›   История   ·   " + Number(int(path.size() - 2)), "history", {}, "item");
+    auto* toggle =
+        Btn(Ui("›   История   ·   ") + Number(int(path.size() - 2)), "history", {}, "item");
     items->addWidget(toggle);
     auto* old = Frame("rail");
     auto* list = Col(old, 10, 8, 14);
@@ -212,12 +172,12 @@ QWidget* Window::Reading() {
     row->addWidget(Label(Role(node.kind), 15, NodeColor(node.kind), true));
     row->addWidget(Paragraph(Prop(node, "MODEL"), 13, c.muted), 1);
     if (node.id != session.current)
-      row->addWidget(Btn("Перейти", "jump", [this, id = node.id] { Select(id, true); }));
+      row->addWidget(Btn(Ui("Перейти"), "jump", [this, id = node.id] { Select(id, true); }));
     if (!node.title.empty())
       body->addWidget(
           Label(Q(node.title), node.kind == Kind::Assistant ? px + 9 : px + 1, c.text, true, true));
     if (!node.thinking.empty()) {
-      auto* toggle = Btn("Рассуждение", "thinking", {}, "secondary");
+      auto* toggle = Btn(Ui("Рассуждение"), "thinking", {}, "secondary");
       auto* thought = Paragraph(Q(node.thinking), px - 1, c.muted);
       body->addWidget(toggle);
       body->addWidget(thought);
@@ -225,12 +185,25 @@ QWidget* Window::Reading() {
       connect(toggle, &QPushButton::clicked, thought,
               [thought] { thought->setVisible(thought->isHidden()); });
     }
-    Body(body, Q(node.body), px);
+    if (auto it = runtime_->jobs.find(node.id); it != runtime_->jobs.end()) {
+      auto* output = Named(new QPlainTextEdit(it->second.live), "live");
+      output->setReadOnly(true);
+      output->setPlaceholderText(Ui("Ожидаем ответ…"));
+      output->setMinimumHeight(190);
+      body->addWidget(output);
+      body->addWidget(Btn(
+          Ui("Остановить   Ctrl+G"), "cancelRun", [this, id = node.id] { runtime_->Cancel(id); },
+          "secondary"));
+    } else {
+      Body(body, Q(node.body), px);
+      PreviewBody(body, node);
+    }
     if (i + 1 < path.size()) Rule(body);
   }
-  if (session.Node() && !session.Editable())
+  if (session.Editable()) PreviewBody(body, *session.Node());
+  if (session.Node() && !session.Editable() && !runtime_->jobs.contains(session.current))
     body->addWidget(
-        Btn("Продолжить диалог    Ctrl+N", "newTurn", [this] { NewTurn(false); }, "primary"));
+        Btn(Ui("Продолжить диалог    Ctrl+N"), "newTurn", [this] { NewTurn(false); }, "primary"));
   body->addStretch();
   return page;
 }
@@ -238,7 +211,7 @@ QWidget* Window::Reading() {
 void Window::SyncInspector() {
   const auto resolved = profiles.Resolve(session);
   auto profile = profiles.agent >= 0 ? agents[profiles.agent] : Q(resolved.config.profile_name);
-  if (profile.isEmpty()) profile = resolved.Ok() ? Q(resolved.config.model) : "Подключить";
+  if (profile.isEmpty()) profile = resolved.Ok() ? Q(resolved.config.model) : Ui("Подключить");
   profile_->setIcon(Symbol("down", c.soft));
   profile_->setLayoutDirection(Qt::RightToLeft);
   profile_->setText(
@@ -248,11 +221,14 @@ void Window::SyncInspector() {
       llm::ComputeBranchContextMetrics(session.doc, session.current, &resolved.config);
   auto count = stats.EffectiveContextTokens();
   auto limit = profiles.agent < 0 ? stats.context_window : 0;
-  tokens_->setText("≈ " + S::number(count) + (limit ? " / " + Number(limit) : S()) + " токенов");
+  tokens_->setText("≈ " + S::number(count) + (limit ? " / " + Number(limit) : S()) +
+                   Ui(" токенов"));
+  if (stats.cost_usd)
+    tokens_->setText(tokens_->text() + "   ·   $" + S::number(*stats.cost_usd, 'f', 4));
   bool high = limit > 0 && count >= limit * resolved.config.compact_threshold;
   tokens_->setStyleSheet("color:" + (high ? c.gold : c.mint) + ";font-size:13px");
-  tokens_->setToolTip(high ? "Достигнут порог сжатия. В меню узла можно создать SUMMARY."
-                           : "Оценка контекста ветки");
+  tokens_->setToolTip(high ? Ui("Достигнут порог сжатия. В меню узла можно создать SUMMARY.")
+                           : Ui("Оценка контекста ветки"));
   auto* n = session.Node();
   status_->setText(n ? session.Name() + "    ›    " + Role(n->kind) + "    ›    " + Caption(*n)
                      : session.Name());
@@ -263,12 +239,12 @@ QWidget* Window::Inspector() {
   auto* pane = Frame("rail");
   auto* list = Col(pane, 16, 14, 14);
   auto* head = RowIn(list);
-  head->addWidget(Label("Контекст запроса", 17, c.text, true, true), 1);
-  head->addWidget(IconBtn("right", "Свернуть контекст", "hideContext", [this] { Toggle(1); }));
+  head->addWidget(Label(Ui("Контекст запроса"), 17, c.text, true, true), 1);
+  head->addWidget(IconBtn("right", Ui("Свернуть контекст"), "hideContext", [this] { Toggle(1); }));
   auto* navigation = RowIn(list, 1);
   for (int i = 0; i < 3; i++) {
     auto* b = Btn(
-        QStringList{"Состав", "Свойства", "Слияние"}[i], "inspect" + Number(i),
+        QStringList{Ui("Состав"), Ui("Свойства"), Ui("Слияние")}[i], "inspect" + Number(i),
         [this, i] {
           Flush();
           inspector_ = i;
@@ -282,14 +258,15 @@ QWidget* Window::Inspector() {
   }
   auto* n = session.Node();
   if (!n) {
-    list->addWidget(Paragraph("Выберите узел"));
+    list->addWidget(Paragraph(Ui("Выберите узел")));
     list->addStretch();
     return pane;
   }
   if (inspector_ == 0) {
     const auto cfg = profiles.Resolve(session);
-    auto ctx = session.Context(cfg.config.merge_leaf_only);
-    list->addWidget(Label("Сообщений   " + Number(int(ctx.messages.size())), 15, c.text, true));
+    auto ctx = runtime_->Context(session.current, cfg.config.merge_leaf_only,
+                                 prefs_.tools && profiles.agent < 0);
+    list->addWidget(Label(Ui("Сообщений   ") + Number(int(ctx.messages.size())), 15, c.text, true));
     if (!ctx.system_prompt.empty()) {
       auto* card = Frame("tile");
       auto* sys = Col(card, 12, 10);
@@ -302,24 +279,39 @@ QWidget* Window::Inspector() {
       auto* item = Frame(i + 1 == ctx.messages.size() ? "note" : "rail");
       auto* col = Col(item, 10, 7, 6);
       bool bot = m.role == llm::Role::Assistant;
-      col->addWidget(Label(bot                         ? "Ассистент"
-                           : m.role == llm::Role::Tool ? "Инструмент"
-                                                       : "Вы",
+      col->addWidget(Label(bot                         ? Ui("Ассистент")
+                           : m.role == llm::Role::Tool ? Ui("Инструмент")
+                                                       : Ui("Вы"),
                            13, bot ? c.violet : c.mint, true));
+      for (auto& call : m.tool_calls) {
+        auto* name = Label(Q(call.name), 13, c.gold, true, true);
+        name->setToolTip(Q(call.arguments_json).left(500).toHtmlEscaped());
+        col->addWidget(name);
+      }
       auto t = Q(m.text).simplified();
-      col->addWidget(Paragraph(t.size() > 124 ? t.left(123) + "…" : t));
+      if (!t.isEmpty()) col->addWidget(Paragraph(t.size() > 124 ? t.left(123) + "…" : t));
       list->addWidget(item);
     }
-    list->addWidget(Btn("Весь запрос", "fullContext", [this] { RequestTurn(false); }, "secondary"));
+    if (session.Prompt() && org::ExtractNodePlanning(session.doc, *n).scheduled)
+      list->addWidget(Btn(
+          runtime_->alarms.contains(session.current) ? Ui("Отключить запуск")
+                                                     : Ui("Запуск по расписанию…"),
+          "arm", [this] { Arm(); }, "secondary"));
+    list->addWidget(
+        Btn(Ui("Весь запрос"), "fullContext", [this] { RequestTurn(false); }, "secondary"));
     if (!ctx.messages.empty())
-      list->addWidget(Btn("Сжать контекст…", "compact", [this] { RequestTurn(true, true); }));
+      list->addWidget(Btn(Ui("Сжать контекст…"), "compact", [this] { RequestTurn(true, true); }));
     list->addStretch();
   } else if (inspector_ == 1) {
     list->addWidget(Label(Caption(*n), 17, c.text, true, true));
     list->addWidget(Paragraph(Role(n->kind) + "   ·   " + Q(n->id), 13, c.muted));
-    list->addWidget(Btn("Выбрать профиль API", "pick", [this] { PickProfile(); }, "secondary"));
+    if (session.Editable())
+      list->addWidget(
+          Btn(Ui("Изменить свойство"), "property", [this] { EditProperty(); }, "secondary"));
+    list->addWidget(Btn(Ui("Выбрать профиль API"), "pick", [this] { PickProfile(); }, "secondary"));
     for (auto tag : {"pin", "noexport"}) {
-      auto* flag = new QCheckBox(tag == S("pin") ? "Закрепить   :pin:" : "Исключить   :noexport:");
+      auto* flag =
+          new QCheckBox(tag == S("pin") ? Ui("Закрепить   :pin:") : Ui("Исключить   :noexport:"));
       flag->setChecked(org::HasTag(*n, tag));
       list->addWidget(flag);
       connect(flag, &QCheckBox::clicked, this, [this, tag] { EditTag(tag); });
@@ -335,8 +327,8 @@ QWidget* Window::Inspector() {
   } else {
     auto& marks = session.marks;
     S title = std::find(marks.begin(), marks.end(), session.current) == marks.end()
-                  ? "Отметить узел"
-                  : "Снять отметку";
+                  ? Ui("Отметить узел")
+                  : Ui("Снять отметку");
     list->addWidget(Btn(
         title, "mark",
         [this] {
@@ -348,10 +340,10 @@ QWidget* Window::Inspector() {
         "secondary"));
     for (auto& id : marks)
       list->addWidget(Paragraph(Caption(session.doc.nodes.at(id)), 15, c.text));
-    list->addWidget(
-        Paragraph("Выберите ещё один узел в дереве. Общая история войдёт один раз.", 14, c.muted));
+    list->addWidget(Paragraph(Ui("Выберите ещё один узел в дереве. Общая история войдёт один раз."),
+                              14, c.muted));
     auto* merge = Btn(
-        "Создать MERGE", "merge",
+        Ui("Создать MERGE"), "merge",
         [this] {
           Flush();
           session.Merge();

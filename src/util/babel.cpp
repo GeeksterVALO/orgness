@@ -8,11 +8,17 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#else
 #include <fcntl.h>
+#endif
 #include <fstream>
+#ifndef _WIN32
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include <vector>
 
 #include "org/document.hpp"
@@ -128,6 +134,13 @@ struct ScopedTempDir {
   ScopedTempDir& operator=(const ScopedTempDir&) = delete;
 
   bool Create(std::string& err_out) {
+#ifdef _WIN32
+    path = win::TemporaryFolder();
+    if (path.empty()) {
+      err_out = "cannot create temporary folder";
+      return false;
+    }
+#else
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
     if (ec) {
@@ -135,13 +148,12 @@ struct ScopedTempDir {
       return false;
     }
     std::string tmpl = (base / "orgness-babel-XXXXXX").string();
-    std::vector<char> buf(tmpl.begin(), tmpl.end());
-    buf.push_back('\0');
-    if (!::mkdtemp(buf.data())) {
+    if (!::mkdtemp(tmpl.data())) {
       err_out = std::string("mkdtemp failed: ") + std::strerror(errno);
       return false;
     }
-    path = buf.data();
+    path = tmpl;
+#endif
     return true;
   }
 };
@@ -176,6 +188,7 @@ struct ProcResult {
   std::string err;
 };
 
+#ifndef _WIN32
 void SetNonBlockCloexec(int fd) {
   const int fl = ::fcntl(fd, F_GETFL, 0);
   if (fl >= 0) {
@@ -184,12 +197,29 @@ void SetNonBlockCloexec(int fd) {
   ::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
+#endif
 ProcResult RunProcessGroup(const std::vector<std::string>& argv,
                            const std::filesystem::path& cwd,
                            const std::filesystem::path& stdin_file,
                            const std::filesystem::path& babel_file_env,
                            std::chrono::steady_clock::time_point deadline,
                            const std::atomic<bool>& cancel_flag) {
+#ifdef _WIN32
+  win::Command cmd;
+  cmd.argv = argv;
+  cmd.shell = false;
+  cmd.cwd = cwd;
+  cmd.stdin_file = stdin_file;
+  cmd.stop = [&] { return cancel_flag.load(); };
+  cmd.deadline = deadline;
+  cmd.output_limit = kMaxStdoutBytes;
+  cmd.error_limit = kMaxStderrBytes;
+  if (!babel_file_env.empty())
+    cmd.environment.emplace_back("ORGNESS_BABEL_FILE", babel_file_env.string());
+  auto res = win::Execute(cmd);
+  return {res.code, res.failed ? ENOENT : 0, res.cancelled, res.timeout,
+          res.out_cut, res.err_cut, std::move(res.out), std::move(res.err)};
+#else
   ProcResult res;
   int out_pipe[2] = {-1, -1};
   int err_pipe[2] = {-1, -1};
@@ -373,6 +403,7 @@ ProcResult RunProcessGroup(const std::vector<std::string>& argv,
     res.exit_code = 128 + WTERMSIG(status);
   }
   return res;
+#endif
 }
 
 std::string FormatExampleBlock(std::string_view content) {
@@ -456,7 +487,7 @@ std::string FormatFileResultLink(const std::filesystem::path& abs_file,
     const std::filesystem::path base = std::filesystem::weakly_canonical(org_dir, ec);
     const std::filesystem::path target = std::filesystem::weakly_canonical(abs_file, ec);
     const std::filesystem::path rel = target.lexically_relative(base);
-    if (!rel.empty() && rel.native().find("..") != 0) {
+    if (!rel.empty() && rel.generic_string().find("..") != 0) {
       return "#+RESULTS:\n[[file:" + rel.generic_string() + "]]";
     }
   }
@@ -670,7 +701,11 @@ BabelOutcome RunBabelBlock(const BabelRequest& req,
   std::vector<std::string> run_cmd;
   std::vector<std::string> fallback_run_cmd;
   std::filesystem::path stdin_file;
+#ifdef _WIN32
+  const std::filesystem::path bin_path = tmp.path / "run.exe";
+#else
   const std::filesystem::path bin_path = tmp.path / "run";
+#endif
 
   if (lang == "sh" || lang == "shell") run_cmd = {"sh", script_path.string()};
   else if (lang == "bash") run_cmd = {"bash", script_path.string()};
@@ -953,7 +988,7 @@ std::optional<std::string> UpsertBabelResultInBody(
     ++r;
   }
   size_t replace_start = target->end_line + 1;
-  size_t replace_end = target->end_line + 1;
+  size_t replace_end = replace_start;
   bool had_existing = false;
   if (r < lines.size() && StartsWithIgnoreCaseAscii(TrimLeft(lines[r]), "#+results:")) {
     had_existing = true;

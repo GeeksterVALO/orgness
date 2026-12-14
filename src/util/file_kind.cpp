@@ -7,7 +7,9 @@
 #include <fstream>
 #include <mutex>
 
+#ifndef ORGNESS_QT_MIME
 #include <magic.h>
+#endif
 
 namespace orgness::util {
 
@@ -33,10 +35,11 @@ std::string NormalizeMime(std::string_view raw) {
   return out;
 }
 
+#ifndef ORGNESS_QT_MIME
 class MagicHandle {
  public:
-  MagicHandle() {
-    cookie_ = ::magic_open(MAGIC_MIME_TYPE | MAGIC_SYMLINK | MAGIC_ERROR);
+  MagicHandle()
+      : cookie_(::magic_open(MAGIC_MIME_TYPE | MAGIC_SYMLINK | MAGIC_ERROR)) {
     if (cookie_ && ::magic_load(cookie_, nullptr) != 0) {
       ::magic_close(cookie_);
       cookie_ = nullptr;
@@ -80,6 +83,7 @@ MagicHandle& SharedMagic() {
   static MagicHandle instance;
   return instance;
 }
+#endif
 
 bool StartsWithIgnoreCase(std::string_view s, std::string_view prefix) {
   if (s.size() < prefix.size()) {
@@ -293,9 +297,13 @@ FileKind ClassifyMimeType(std::string_view raw_mime) {
   return FileKind::Other;
 }
 
+#ifdef ORGNESS_QT_MIME
+std::string DetectFileMime(const std::filesystem::path& path);
+#else
 std::string DetectMimeFromBytes(std::string_view bytes) {
   return SharedMagic().MimeOfBytes(bytes);
 }
+#endif
 
 std::string_view MediaExtensionForMime(std::string_view raw_mime) {
   const std::string mime = NormalizeMime(raw_mime);
@@ -347,7 +355,11 @@ FileProbeResult ProbeFileLink(std::string_view file_target,
     out.mime = "inode/directory";
     return out;
   }
+#ifdef ORGNESS_QT_MIME
+  out.mime = DetectFileMime(out.path);
+#else
   out.mime = SharedMagic().MimeOf(out.path);
+#endif
   out.kind = ClassifyMimeType(out.mime);
   return out;
 }

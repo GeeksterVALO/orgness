@@ -1,5 +1,5 @@
 #include "ui/session_manager.hpp"
-
+#include "util/local_time.hpp"
 #include "org/document.hpp"
 #include "org/parser.hpp"
 
@@ -61,7 +61,7 @@ std::string FoldLowerUtf8(std::string_view s) {
 std::string CurrentIsoTimestamp() {
   const std::time_t now = std::time(nullptr);
   std::tm tm_val{};
-  localtime_r(&now, &tm_val);
+  util::LocalTime(&now, &tm_val);
   char buf[32];
   std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_val);
   return std::string(buf);
@@ -70,7 +70,7 @@ std::string CurrentIsoTimestamp() {
 std::string CurrentDateSlug() {
   const std::time_t now = std::time(nullptr);
   std::tm tm_val{};
-  localtime_r(&now, &tm_val);
+  util::LocalTime(&now, &tm_val);
   char buf[16];
   std::strftime(buf, sizeof(buf), "%Y-%m-%d", &tm_val);
   return std::string(buf);

@@ -1,10 +1,10 @@
 #pragma once
-#include "visual.hpp"
+#include "blocks.hpp"
 
 namespace desktop {
-class OrgSyntax final : public QSyntaxHighlighter {
+class OrgSyntax final : public CodeSyntax {
  public:
-  using QSyntaxHighlighter::QSyntaxHighlighter;
+  using CodeSyntax::CodeSyntax;
 
  protected:
   void highlightBlock(const S& line) override {
@@ -22,6 +22,7 @@ class OrgSyntax final : public QSyntaxHighlighter {
       else {
         setCurrentBlockState(1);
         style(0, line.size(), c.soft);
+        CodeSyntax::highlightBlock(line);
       }
       return;
     }

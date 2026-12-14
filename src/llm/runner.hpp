@@ -33,6 +33,11 @@
 
 namespace orgness::llm {
 
+inline constexpr std::string_view kPlanInstruction =
+    "[PLAN MODE ACTIVE: Read-only analysis. File-mutating and shell tools "
+    "are disabled until the user exits Plan Mode. Present a clear, "
+    "structured plan and ask for approval.]";
+
 enum class ApprovalDecision {
   AllowOnce,
   AllowSession,
@@ -67,6 +72,9 @@ struct RunRequest {
   std::vector<util::HookSpec> hooks = {};
   int subagent_depth = 0;
   std::string parent_run_id = {};
+  // Optional key entered for this request only. Never persist it in Org metadata.
+  std::string request_key = {};
+  ProviderFactory provider_override = {};
 };
 
 struct CompletedStep {

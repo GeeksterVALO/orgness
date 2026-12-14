@@ -3,7 +3,9 @@
 #include "org/document.hpp"
 
 #include <cstdlib>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace orgness::llm {
 
@@ -36,6 +38,9 @@ SandboxMode ParseSandboxMode(std::string_view value) {
 }
 
 bool IsBubblewrapAvailable(fs::path* out_path) {
+#ifdef _WIN32
+  (void)out_path;
+#else
   static constexpr const char* kCandidates[] = {
       "/usr/bin/bwrap",
       "/bin/bwrap",
@@ -49,6 +54,7 @@ bool IsBubblewrapAvailable(fs::path* out_path) {
       return true;
     }
   }
+#endif
   return false;
 }
 

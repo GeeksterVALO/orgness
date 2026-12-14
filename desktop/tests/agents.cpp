@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "llm/runner.hpp"
 #include <iostream>
 
 using namespace desktop;
@@ -55,15 +56,31 @@ int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
   QTemporaryDir tmp;
   if (!tmp.isValid()) return 1;
-  std::atomic_bool cancelled{false};
+  llm::RunManager manager([] {});
   for (int agent = 0; agent < 3; agent++) {
     Launch cmd{agent, app.applicationFilePath(), tmp.path(), "test input"};
-    S stream;
-    auto reply = AgentTurn(cmd, cancelled, [&](S piece) { stream += piece; }).Run();
-    if (!reply.error.isEmpty() || reply.text != "Answer" || (agent != 1 && stream != reply.text)) {
-      qCritical() << commands[agent] << reply.error << reply.text;
-      return 2;
+    llm::RunRequest request;
+    request.target_node_id = "user";
+    request.assistant_node_id = "agent-reply";
+    request.generate_title = false;
+    request.disable_tools = true;
+    request.provider_override = [cmd](llm::WireProtocol) {
+      return std::make_unique<CliProvider>(cmd);
+    };
+    if (!manager.StartRun(std::move(request))) return 2;
+    QElapsedTimer timer;
+    timer.start();
+    bool answered = false;
+    while (manager.ActiveCount() && timer.elapsed() < 8000) {
+      for (auto& update : manager.DrainUpdates()) {
+        if (!update.final_state) continue;
+        const auto& result = *update.final_state;
+        answered = result.status == org::NodeStatus::Done && Q(result.text).trimmed() == "Answer";
+        if (!answered) qCritical() << commands[agent] << Q(result.error) << Q(result.text);
+      }
+      QThread::msleep(5);
     }
+    if (!answered) return 3;
   }
   return 0;
 }

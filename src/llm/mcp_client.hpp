@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#endif
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -93,6 +96,9 @@ class McpClient {
   std::mutex rpc_mu_;
   uint64_t next_id_ = 1;
 
+#ifdef _WIN32
+  std::shared_ptr<win::Stdio> stdio_;
+#else
   // Stdio state.
   pid_t child_pid_ = -1;
   int stdin_fd_ = -1;
@@ -100,6 +106,7 @@ class McpClient {
   int stderr_fd_ = -1;
   std::string read_buf_;
   std::thread stderr_thread_;
+#endif
 
   // Streamable HTTP state.
   std::string http_session_id_;

@@ -47,7 +47,12 @@ class BgProcessManager {
   struct Entry {
     std::string id;
     std::string command;
+#ifdef _WIN32
+    int pid = -1;
+    std::atomic<bool> stop{false};
+#else
     pid_t pid = -1;
+#endif
     std::atomic<bool> running{false};
     std::atomic<int> exit_code{0};
     mutable std::mutex mu;

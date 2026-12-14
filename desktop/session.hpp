@@ -1,5 +1,6 @@
 #pragma once
 #include "storage.hpp"
+#include "language.hpp"
 #include "org/parser.hpp"
 #include "org/schedule.hpp"
 #include "org/doc_history.hpp"
@@ -25,12 +26,12 @@ inline S Caption(const org::OrgNode& n) {
   S text = Q(n.title).trimmed();
   if (text.isEmpty()) text = Q(n.body).simplified().left(70);
   if (text.isEmpty()) text = Q(org::NodeKindLabel(n.kind));
-  return text.isEmpty() ? "Без названия" : text;
+  return text.isEmpty() ? Ui("Без названия") : text;
 }
 inline S Role(Kind kind) {
-  if (kind == Kind::User) return "Вы";
-  if (kind == Kind::Assistant) return "Ассистент";
-  if (kind == Kind::Raw) return "Раздел";
+  if (kind == Kind::User) return Ui("Вы");
+  if (kind == Kind::Assistant) return Ui("Ассистент");
+  if (kind == Kind::Raw) return Ui("Раздел");
   return Q(org::NodeKindLabel(kind));
 }
 
@@ -41,15 +42,18 @@ class Session {
   std::vector<Id> tabs, marks;
   S filename;
   org::DocHistory history;
+  uint64_t revision = 0;
   bool Dirty() const { return doc.raw_source != clean_; }
   auto Node() const { return doc.Find(current); }
   bool Editable() const { return Node() && !org::IsNodeReadOnly(doc, current); }
   bool Prompt() const {
     return Node() && (Node()->kind == Kind::User || Node()->kind == Kind::Merge);
   }
-  S Name() const { return filename.isEmpty() ? "Без имени.org" : QFileInfo(filename).fileName(); }
+  S Name() const {
+    return filename.isEmpty() ? Ui("Без имени.org") : QFileInfo(filename).fileName();
+  }
   void Reset() {
-    doc = org::ParseOrg("#+TITLE: Новая сессия\n");
+    doc = org::ParseOrg(Ui("#+TITLE: Новая сессия\n"));
     current = org::AddChildNode(doc, {}, Kind::User, "");
     filename.clear();
     disk_.clear();
@@ -65,7 +69,7 @@ class Session {
     const bool bom = input.startsWith("\xef\xbb\xbf");
     if (bom) input.remove(0, 3);
     if (input.contains('\0') || QString::fromUtf8(input).toUtf8() != input)
-      return "Нужен текстовый файл в UTF-8.";
+      return Ui("Нужен текстовый файл в UTF-8.");
     crlf_ = input.contains("\r\n");
     bom_ = bom;
     input.replace("\r\n", "\n");
@@ -74,6 +78,7 @@ class Session {
     filename = QFileInfo(file).absoluteFilePath();
     current = LastNode();
     Ready();
+    org::RecoverStaleRunningNodes(doc);
     return {};
   }
   org::SaveResult Save(const S& file, bool overwrite = false) {
@@ -81,7 +86,7 @@ class Session {
     auto path = Path(absolute);
     const bool same = absolute == filename;
     if (same && !overwrite && !QFileInfo::exists(absolute))
-      return {org::SaveStatus::ExternalConflict, "Файл удалён или перемещён"};
+      return {org::SaveStatus::ExternalConflict, Ui("Файл удалён или перемещён")};
     QByteArray bytes = QByteArray::fromStdString(doc.raw_source);
     if (crlf_) bytes.replace("\n", "\r\n");
     if (bom_) bytes.prepend("\xef\xbb\xbf");
@@ -123,12 +128,14 @@ class Session {
     operation();
     Normalize();
     if (doc.raw_source == before.doc.raw_source) return false;
+    ++revision;
     history.PushUndo(std::move(before));
     return true;
   }
   void Restore(bool redo) {
     auto state = redo ? history.Redo(Snapshot()) : history.Undo(Snapshot());
     if (!state) return;
+    ++revision;
     doc = std::move(state->doc);
     current = state->cursor_node_id;
     marks = std::move(state->marked_ids);
@@ -153,54 +160,33 @@ class Session {
   void Merge() {
     if (marks.size() < 2) return;
     Modify([&] {
-      for (auto& id : marks) {
-        Id actual;
-        if (!org::EnsurePersistentId(doc, id, actual)) return;
-        if (actual != id) {
-          std::replace(tabs.begin(), tabs.end(), id, actual);
-          if (current == id) current = actual;
-          id = actual;
-        }
-      }
-      auto id = org::AddMergeNode(doc, marks, "Сравнить ответы");
+      for (const auto& id : marks)
+        if (Anchor(id).empty()) return;
+      auto id = org::AddMergeNode(doc, marks, Ui("Сравнить ответы"));
       if (!id.empty()) {
         Select(id, true);
         marks.clear();
       }
     });
   }
-  void Respond(const S& response, const S& model, const S& reasoning = {}) {
-    Modify([&] {
-      const bool child = Node()->parent_id.empty() ||
-                         org::HasFollowingDialogueSibling(doc, current) ||
-                         org::HasDialogueChild(doc, current);
-      auto id =
-          child ? org::AddChildNode(doc, current, Kind::Assistant, "Ответ", "", {{"THREAD", "new"}})
-                : org::AddSiblingNode(doc, current, Kind::Assistant, "Ответ");
-      size_t previous = 0;
-      std::ptrdiff_t offset = 0;
-      std::string formatted;
-      org::UpdateAssistantNodeInPlace(
-          doc, id, "Ответ", reasoning.toStdString(), response.toStdString(),
-          {{"MODEL", model.toStdString()}, {"STATUS", "done"}}, previous, formatted, offset);
-      Select(id, child);
-    });
+  Id Anchor(Id id) {
+    Id persistent;
+    if (!org::EnsurePersistentId(doc, id, persistent)) return {};
+    std::replace(tabs.begin(), tabs.end(), id, persistent);
+    std::replace(marks.begin(), marks.end(), id, persistent);
+    if (current == id) current = persistent;
+    return persistent;
   }
-  void Summarize(const S& text, const S& model) {
-    Modify([&] {
-      Id anchor;
-      if (!org::EnsurePersistentId(doc, current, anchor)) return;
-      std::replace(tabs.begin(), tabs.end(), current, anchor);
-      std::replace(marks.begin(), marks.end(), current, anchor);
-      current = anchor;
-      auto id = org::AddChildNode(doc, anchor, Kind::Summary, "Итог ветки",
-                                  org::EscapeOrgBodyHeadings(text.toStdString()),
-                                  {{"STATUS", "done"},
-                                   {"COMPACTED_UP_TO", anchor},
-                                   {"MODEL", model.toStdString()},
-                                   {"THREAD", "new"}});
-      Select(id, true);
-    });
+  Id AddReply(const Id& target, Kind kind, const Id& title,
+              std::vector<std::pair<Id, Id>> props = {}, bool branch = false) {
+    auto* node = doc.Find(target);
+    if (!node) return {};
+    if (branch || node->parent_id.empty() || org::HasFollowingDialogueSibling(doc, target) ||
+        org::HasDialogueChild(doc, target)) {
+      props.emplace_back("THREAD", "new");
+      return org::AddChildNode(doc, target, kind, title, "", props);
+    }
+    return org::AddSiblingNode(doc, target, kind, title, "", props);
   }
   std::vector<Id> PathToNode() {
     if (!Node()) return {};

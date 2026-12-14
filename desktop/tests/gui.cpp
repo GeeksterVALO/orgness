@@ -9,11 +9,11 @@ namespace {
 void Check(bool ok, const char* message) {
   if (!ok) qFatal("%s", message);
 }
-void Click(QWidget* widget, S id) {
+void Click(QWidget* widget, S id, bool process = true) {
   for (auto* b : widget->findChildren<QPushButton*>()) {
     if (b->property("testId").toString() == id && b->isVisible() && b->isEnabled()) {
       QTest::mouseClick(b, Qt::LeftButton);
-      QCoreApplication::processEvents();
+      if (process) QCoreApplication::processEvents();
       return;
     }
   }
@@ -98,7 +98,7 @@ void TestApi(Window& w) {
       received += socket->readAll();
       if (!received.contains("\r\n\r\n") || !received.endsWith('}')) return;
       if (requests == 2) {
-        QTimer::singleShot(120, &w, [] { Click(QApplication::activeModalWidget(), "cancel"); });
+        QTimer::singleShot(120, &w, [&w] { w.CancelRun(); });
         return;
       }
       if (requests == 3) {
@@ -128,6 +128,7 @@ void TestApi(Window& w) {
       Click(dialog, "confirmSend");
     });
     w.RequestTurn(true, compact);
+    Check(QTest::qWaitFor([&] { return !w.Busy(); }, 8000), "finish background request");
   };
   auto count = w.session.doc.nodes.size();
   confirm();
@@ -168,7 +169,16 @@ int main(int argc, char** argv) {
   Check(file.write(bytes) == bytes.size(), "write complete fixture");
   file.close();
   QSettings store(tmp.filePath("local.ini"), QSettings::IniFormat);
+  store.setValue("folder", tmp.path());
   Window window(store);
+  QTimer watchdog;
+  watchdog.setSingleShot(true);
+  QObject::connect(&watchdog, &QTimer::timeout, &app, [&] {
+    auto* modal = app.activeModalWidget();
+    if (modal) qCritical() << modal->windowTitle();
+    qFatal("Window workflow timed out at node %s", window.session.current.c_str());
+  });
+  watchdog.start(18000);
   window.show();
   window.resize(1460, 900);
   QTest::qWait(40);
@@ -192,12 +202,32 @@ int main(int argc, char** argv) {
   Check(edit && edit->isVisible() && edit->toPlainText().contains("размер истории"),
         "selected editor");
   Capture(&window, "reading");
+  window.activateWindow();
+  Check(QTest::qWaitForWindowActive(&window), "reactivate before language shortcut");
+  auto original = window.session.doc.raw_source;
+  QTest::keyClick(&window, Qt::Key_T, Qt::AltModifier);
+  Check(store.value("english").toBool() && edit->placeholderText() == "Write a message…" &&
+            original == window.session.doc.raw_source,
+        "language switch must preserve document");
+  QTest::keyClick(&window, Qt::Key_T, Qt::AltModifier);
+  Check(!store.value("english").toBool() && edit->placeholderText() == "Введите сообщение…",
+        "restore language");
   QTimer::singleShot(80, &window, [&] {
     auto* dialog = app.activeModalWidget();
     Capture(dialog, "settings");
     Click(dialog, "cancel");
   });
   Click(&window, "settings");
+  QTimer::singleShot(60, &window, [&] {
+    auto* dialog = app.activeModalWidget();
+    auto* tools = dialog->findChild<QCheckBox*>("tools");
+    Check(tools && tools->isVisible() && !tools->isChecked(), "API tools require opt-in");
+    tools->click();
+    Capture(dialog, "permissions");
+    Click(dialog, "cancel");
+  });
+  window.SettingsPage(5);
+  Check(!store.value("tools", false).toBool(), "discard tool permission change");
   edit->moveCursor(QTextCursor::End);
   edit->insertPlainText(" Уточни для Windows.");
   Click(&window, "org");
@@ -267,10 +297,40 @@ int main(int argc, char** argv) {
   QSettings again(store.fileName(), QSettings::IniFormat);
   Window reopened(again);
   reopened.show();
+  reopened.resize(1420, 860);
   Check(reopened.Open(path) && reopened.session.doc.raw_source == before,
         "reopen persisted document");
   Check(reopened.session.tabs == tabs && reopened.session.current == "sync",
         "restore active session tabs");
+  QTimer::singleShot(0, &reopened, [&] {
+    auto* picker = app.activeModalWidget();
+    QTimer::singleShot(0, &reopened, [&] {
+      auto* create = app.activeModalWidget();
+      Check(create && create->findChild<QLineEdit*>("sessionTitle"), "open template picker");
+      create->findChild<QLineEdit*>("sessionTitle")->setText("New workspace");
+      Click(create, "createSession");
+    });
+    Click(picker, "newTemplate", false);
+  });
+  Click(&reopened, "sessions");
+  Check(reopened.session.filename != path &&
+            reopened.session.doc.raw_source.find("New workspace") != Id::npos,
+        "create session from template");
+  QTimer::singleShot(0, &reopened, [&] {
+    auto* picker = app.activeModalWidget();
+    QTimer::singleShot(0, &reopened, [&] {
+      auto* search = app.activeModalWidget();
+      Check(search && search->findChild<QLineEdit*>("across"), "open session search");
+      search->findChild<QLineEdit*>("across")->setText("Как обнаружить");
+      Click(search, "find");
+      Check(search->findChild<QListWidget*>()->count() > 0, "cross-session result");
+      Click(search, "openHit");
+    });
+    Click(picker, "findInSessions", false);
+  });
+  Click(&reopened, "sessions");
+  Check(reopened.session.filename == path && reopened.session.current == "sync",
+        "cross-session navigation");
   auto* raw = reopened.findChild<QPlainTextEdit*>("source");
   raw->moveCursor(QTextCursor::End);
   raw->insertPlainText("Локальная версия");

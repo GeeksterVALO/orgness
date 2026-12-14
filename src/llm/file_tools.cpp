@@ -8,18 +8,28 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#else
 #include <fcntl.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#ifndef _WIN32
 #include <poll.h>
+#endif
 #include <regex>
+#ifndef _WIN32
 #include <signal.h>
+#endif
 #include <sstream>
 #include <string>
 #include <string_view>
+#ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 #include <vector>
 
 namespace orgness::llm {
@@ -1027,6 +1037,25 @@ ToolOutput HandleRunCommand(const nlohmann::json& args,
   } else {
     exec_argv = {"/bin/sh", "-c", command};
   }
+#ifdef _WIN32
+  win::Command cmd;
+  cmd.argv = {command};
+  cmd.cwd = canon_root;
+  cmd.merge = true;
+  cmd.stop = ctx.is_cancelled;
+  cmd.progress = ctx.on_progress;
+  cmd.deadline = win::Clock::now() + std::chrono::seconds(timeout_sec);
+  cmd.output_limit = kMaxCommandOutputBytes;
+  auto result = win::Execute(cmd);
+  const auto& output = result.out;
+  const bool capped = result.out_cut;
+  bool is_error = result.code != 0;
+  std::ostringstream res;
+  if (result.cancelled) res << "[cancelled]\n";
+  else if (result.timeout) res << "[timed out after " << timeout_sec << "s]\n";
+  else if (result.failed) return FileError("Could not start shell", summary);
+  else res << "exit_code: " << result.code << "\n";
+#else
   std::vector<char*> c_argv;
   c_argv.reserve(exec_argv.size() + 1);
   for (auto& a : exec_argv) {
@@ -1157,6 +1186,7 @@ ToolOutput HandleRunCommand(const nlohmann::json& args,
     res << "killed by signal: " << WTERMSIG(status) << "\n";
     is_error = true;
   }
+#endif
   if (!output.empty()) {
     res << output;
     if (output.back() != '\n') {

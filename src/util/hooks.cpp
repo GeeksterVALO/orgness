@@ -8,16 +8,21 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#else
 #include <fcntl.h>
 #include <mutex>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace orgness::util {
 
 namespace {
 
+#ifndef _WIN32
 std::once_flag g_sigpipe_once;
 constexpr size_t kMaxHookOutputBytes = 4096;
 
@@ -32,6 +37,7 @@ void CloseFd(int& fd) {
   }
 }
 
+#endif
 std::string TrimOutput(std::string s) {
   while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) {
     s.pop_back();
@@ -39,6 +45,24 @@ std::string TrimOutput(std::string s) {
   return s;
 }
 
+#ifdef _WIN32
+HookOutcome RunSyncHook(const HookSpec& hook, const std::string& payload,
+                        const win::Env& env) {
+  win::Command cmd;
+  cmd.argv = {hook.command};
+  cmd.input = payload;
+  cmd.environment = env;
+  cmd.deadline = win::Clock::now() + std::chrono::seconds(hook.timeout_sec);
+  cmd.output_limit = 4096;
+  auto result = win::Execute(cmd);
+  return {result.code == 2, TrimOutput(std::move(result.out))};
+}
+
+void SpawnAsyncHook(const HookSpec& hook, const std::string& payload,
+                    const win::Env& env) {
+  win::RunAsync([hook, payload, env] { RunSyncHook(hook, payload, env); });
+}
+#else
 void SpawnAsyncHook(const HookSpec& hook,
                     const std::string& stdin_payload,
                     const std::vector<std::pair<std::string, std::string>>& env) {
@@ -205,6 +229,7 @@ HookOutcome RunSyncHook(
   }
   return res;
 }
+#endif
 
 }  // namespace
 
@@ -243,7 +268,9 @@ HookOutcome RunHooks(
   if (hooks.empty()) {
     return {};
   }
+#ifndef _WIN32
   EnsureIgnoreSigpipe();
+#endif
   const std::string json_str = payload.dump();
   std::vector<std::pair<std::string, std::string>> env = extra_env;
   env.emplace_back("ORGNESS_EVENT", std::string(event));

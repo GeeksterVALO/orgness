@@ -718,16 +718,17 @@ void RunManager::WorkerMain(ActiveRun* run, RunRequest req) {
                    req.config.provider_name, req.config.model,
                    req.config.base_url, req.context.messages.size());
 
-  std::string api_key;
+  std::string api_key = std::move(req.request_key);
   std::string key_err;
-  if (!secret_cache_.Resolve(req.config.read_api_key_command, is_cancelled,
+  if (api_key.empty() && !secret_cache_.Resolve(req.config.read_api_key_command, is_cancelled,
                              api_key, key_err)) {
     finish(is_cancelled() ? org::NodeStatus::Cancelled : org::NodeStatus::Error,
            {}, {}, {}, {}, std::move(key_err));
     return;
   }
 
-  auto provider = provider_factory_(req.config.protocol);
+  auto provider = req.provider_override ? req.provider_override(req.config.protocol)
+                                        : provider_factory_(req.config.protocol);
   if (!provider) {
     finish(org::NodeStatus::Error, {}, {}, {}, {},
            "provider factory returned null");
@@ -753,14 +754,9 @@ void RunManager::WorkerMain(ActiveRun* run, RunRequest req) {
       specs.push_back(std::move(sp));
     }
   }
-  if (req.plan_mode) {
-    if (!req.context.system_prompt.empty()) {
-      req.context.system_prompt += "\n\n";
-    }
-    req.context.system_prompt +=
-        "[PLAN MODE ACTIVE: Read-only analysis. File-mutating and shell tools "
-        "are disabled until the user exits Plan Mode. Present a clear, "
-        "structured plan and ask for approval.]";
+  if (req.plan_mode && !req.context.system_prompt.ends_with(kPlanInstruction)) {
+    if (!req.context.system_prompt.empty()) req.context.system_prompt += "\n\n";
+    req.context.system_prompt += kPlanInstruction;
   }
   ToolContext tool_ctx{req.doc_snapshot, req.target_node_id, req.session_path,
                        req.workspace_dir, is_cancelled,
@@ -858,6 +854,10 @@ void RunManager::WorkerMain(ActiveRun* run, RunRequest req) {
       }
       finish(org::NodeStatus::Error, {}, std::move(turn.thinking),
              std::move(turn.text), total_usage, std::move(turn.error));
+      return;
+    }
+    if (req.disable_tools && turn.stop_reason == StopReason::ToolUse) {
+      finish(org::NodeStatus::Error, {}, {}, {}, total_usage, "Tools are disabled for this request");
       return;
     }
     if (turn.stop_reason != StopReason::ToolUse || turn.tool_calls.empty()) {

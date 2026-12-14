@@ -1,5 +1,6 @@
 #pragma once
 #include "preferences.hpp"
+#include "llm/provider.hpp"
 
 namespace desktop {
 using Output = std::function<void(S)>;
@@ -26,10 +27,12 @@ inline S Transcript(const llm::ContextResult& context) {
 class AgentTurn {
  public:
   AgentTurn(Launch request, const std::atomic_bool& stop, Output output)
+      : AgentTurn(std::move(request), [&stop] { return stop.load(); }, std::move(output)) {}
+  AgentTurn(Launch request, std::function<bool()> stop, Output output)
       : req_(std::move(request)), stop_(stop), output_(std::move(output)), acp_(req_.agent == 2) {}
   Result Run() {
     if (!QFileInfo(req_.executable).isAbsolute() || !QFileInfo(req_.executable).isExecutable())
-      return {{}, "Исполняемый файл недоступен", {}};
+      return {{}, Ui("Исполняемый файл недоступен"), {}};
     proc_.setWorkingDirectory(req_.folder);
     QStringList args;
     if (req_.agent == 0)
@@ -56,11 +59,11 @@ class AgentTurn {
     }
     QElapsedTimer timer;
     timer.start();
-    while (!done_ && !stop_ && timer.elapsed() < 600000) {
+    while (!done_ && !stop_() && timer.elapsed() < 600000) {
       proc_.waitForReadyRead(80);
       buffer_.append(proc_.readAllStandardOutput());
       if (buffer_.size() > 16 * 1024 * 1024) {
-        result_.error = "Превышен размер ответа";
+        result_.error = Ui("Превышен размер ответа");
         break;
       }
       if (req_.agent != 1) {
@@ -88,17 +91,17 @@ class AgentTurn {
         proc_.waitForFinished(1500);
       }
     }
-    if (stop_)
-      result_.error = "Отменено";
+    if (stop_())
+      result_.error = Ui("Отменено");
     else if (result_.error.isEmpty() && (!done_ || result_.text.trimmed().isEmpty()))
       result_.error =
-          "Агент не завершил ответ. Проверьте версию и вход в " + agents[req_.agent] + ".";
+          Ui("Агент не завершил ответ. Проверьте версию и вход в ") + agents[req_.agent] + ".";
     return result_;
   }
 
  private:
   Launch req_;
-  const std::atomic_bool& stop_;
+  std::function<bool()> stop_;
   Output output_;
   bool acp_, done_ = false;
   QProcess proc_;
@@ -146,7 +149,7 @@ class AgentTurn {
     } else if (id.toInt() == 2 && msg.contains("result")) {
       auto token = acp_ ? result.value("sessionId") : result.value("thread").toObject().value("id");
       if (token.toString().isEmpty()) {
-        result_.error = "Нет идентификатора сессии";
+        result_.error = Ui("Нет идентификатора сессии");
         done_ = true;
         return;
       }
@@ -158,11 +161,11 @@ class AgentTurn {
     } else if (acp_ && id.toInt() == 3) {
       done_ = true;
       if (result.value("stopReason").toString() != "end_turn")
-        result_.error = "Antigravity прервал запрос.";
+        result_.error = Ui("Antigravity прервал запрос.");
     } else if (method == "turn/completed") {
       done_ = true;
       if (args.value("turn").toObject().value("status").toString() != "completed")
-        result_.error = "Codex не завершил запрос. Проверьте вход или ограничения доступа.";
+        result_.error = Ui("Codex не завершил запрос. Проверьте вход или ограничения доступа.");
     } else {
       S delta;
       if (method == "item/agentMessage/delta") delta = args.value("delta").toString();
@@ -177,5 +180,31 @@ class AgentTurn {
       }
     }
   }
+};
+class CliProvider final : public llm::LlmProvider {
+ public:
+  explicit CliProvider(Launch launch) : launch_(std::move(launch)) {}
+  llm::TurnResult StreamTurn(const llm::ResolvedConfig&, std::string_view, std::string_view,
+                             const std::vector<llm::Message>&, const std::vector<llm::ToolSpec>&,
+                             const std::function<bool()>& cancelled,
+                             const std::function<void(const llm::StreamEvent&)>& event) override {
+    auto output = AgentTurn(launch_, cancelled, [&](S text) {
+                    llm::StreamEvent update;
+                    update.kind = llm::StreamEvent::Kind::TextDelta;
+                    update.text = text.toStdString();
+                    if (event) event(update);
+                  }).Run();
+    llm::TurnResult result;
+    result.text = output.text.toStdString();
+    result.error = output.error.toStdString();
+    if (cancelled())
+      result.stop_reason = llm::StopReason::Cancelled;
+    else if (!result.error.empty())
+      result.stop_reason = llm::StopReason::Error;
+    return result;
+  }
+
+ private:
+  Launch launch_;
 };
 }  // namespace desktop

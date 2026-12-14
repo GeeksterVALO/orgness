@@ -41,6 +41,73 @@ if(NOT TARGET nlohmann_json::nlohmann_json)
   FetchContent_MakeAvailable(nlohmann_json)
 endif()
 
+# ── spdlog ────────────────────────────────────────────────────────────────────
+set(SPDLOG_USE_STD_FORMAT ON CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  spdlog
+  URL https://github.com/gabime/spdlog/archive/refs/tags/v1.17.0.tar.gz
+  URL_HASH SHA256=d8862955c6d74e5846b3f580b1605d2428b11d97a410d86e2fb13e857cd3a744
+)
+FetchContent_MakeAvailable(spdlog)
+
+if(UNIX AND NOT ORGNESS_BUILD_TUI)
+  find_package(CURL 7.80 QUIET)
+endif()
+if(NOT TARGET CURL::libcurl)
+  # ── libcurl ───────────────────────────────────────────────────────────────────
+  set(_orgness_had_shared FALSE)
+  if(DEFINED BUILD_SHARED_LIBS)
+    set(_orgness_had_shared TRUE)
+    set(_orgness_saved_shared "${BUILD_SHARED_LIBS}")
+  endif()
+  set(_orgness_had_testing FALSE)
+  if(DEFINED BUILD_TESTING)
+    set(_orgness_had_testing TRUE)
+    set(_orgness_saved_testing "${BUILD_TESTING}")
+  endif()
+
+  set(BUILD_SHARED_LIBS OFF)
+  set(BUILD_TESTING OFF)
+  set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
+  set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_LIBCURL_DOCS OFF CACHE BOOL "" FORCE)
+  set(BUILD_MISC_DOCS OFF CACHE BOOL "" FORCE)
+  set(ENABLE_CURL_MANUAL OFF CACHE BOOL "" FORCE)
+  set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+  set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
+  set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+  if(WIN32)
+    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_SCHANNEL ON CACHE BOOL "" FORCE)
+    set(CURL_USE_OPENSSL OFF CACHE BOOL "" FORCE)
+  else()
+    set(CURL_USE_OPENSSL ON CACHE BOOL "" FORCE)
+  endif()
+
+  FetchContent_Declare(
+    curl
+    URL https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz
+    URL_HASH SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
+  )
+  FetchContent_MakeAvailable(curl)
+
+  if(_orgness_had_shared)
+    set(BUILD_SHARED_LIBS "${_orgness_saved_shared}")
+  else()
+    unset(BUILD_SHARED_LIBS)
+  endif()
+  if(_orgness_had_testing)
+    set(BUILD_TESTING "${_orgness_saved_testing}")
+  else()
+    unset(BUILD_TESTING)
+  endif()
+endif()
+
 if(ORGNESS_BUILD_DESKTOP)
   add_subdirectory(desktop)
 endif()
@@ -76,60 +143,6 @@ FetchContent_Declare(
   GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(ftxui_org)
-
-# ── spdlog ────────────────────────────────────────────────────────────────────
-set(SPDLOG_USE_STD_FORMAT ON CACHE BOOL "" FORCE)
-set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-  spdlog
-  URL https://github.com/gabime/spdlog/archive/refs/tags/v1.17.0.tar.gz
-)
-FetchContent_MakeAvailable(spdlog)
-
-# ── libcurl ───────────────────────────────────────────────────────────────────
-set(_orgness_had_shared FALSE)
-if(DEFINED BUILD_SHARED_LIBS)
-  set(_orgness_had_shared TRUE)
-  set(_orgness_saved_shared "${BUILD_SHARED_LIBS}")
-endif()
-set(_orgness_had_testing FALSE)
-if(DEFINED BUILD_TESTING)
-  set(_orgness_had_testing TRUE)
-  set(_orgness_saved_testing "${BUILD_TESTING}")
-endif()
-
-set(BUILD_SHARED_LIBS OFF)
-set(BUILD_TESTING OFF)
-set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
-set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_LIBCURL_DOCS OFF CACHE BOOL "" FORCE)
-set(BUILD_MISC_DOCS OFF CACHE BOOL "" FORCE)
-set(ENABLE_CURL_MANUAL OFF CACHE BOOL "" FORCE)
-set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
-set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
-set(HTTP_ONLY ON CACHE BOOL "" FORCE)
-set(CURL_USE_OPENSSL ON CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-  curl
-  URL https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz
-)
-FetchContent_MakeAvailable(curl)
-
-if(_orgness_had_shared)
-  set(BUILD_SHARED_LIBS "${_orgness_saved_shared}")
-else()
-  unset(BUILD_SHARED_LIBS)
-endif()
-if(_orgness_had_testing)
-  set(BUILD_TESTING "${_orgness_saved_testing}")
-else()
-  unset(BUILD_TESTING)
-endif()
 
 # ── System C libraries ────────────────────────────────────────────────────────
 find_package(PkgConfig REQUIRED)

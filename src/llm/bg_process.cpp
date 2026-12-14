@@ -4,11 +4,16 @@
 
 #include <cerrno>
 #include <chrono>
+#ifdef _WIN32
+#include "util/windows_process.hpp"
+#include <future>
+#else
 #include <csignal>
 #include <fcntl.h>
 #include <sstream>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace orgness::llm {
 
@@ -27,6 +32,7 @@ void AppendBounded(std::string& buf, std::string_view chunk) {
   }
 }
 
+#ifndef _WIN32
 void TerminateEntry(BgProcessManager* /*unused*/, pid_t pid) {
   if (pid <= 0) {
     return;
@@ -42,6 +48,7 @@ void TerminateEntry(BgProcessManager* /*unused*/, pid_t pid) {
   }
   (void)::kill(-pid, SIGKILL);
 }
+#endif
 
 }  // namespace
 
@@ -71,6 +78,37 @@ std::string BgProcessManager::Start(const fs::path& workspace_dir,
   } else {
     argv = {"/bin/sh", "-c", command};
   }
+#ifdef _WIN32
+  auto entry = std::make_shared<Entry>();
+  entry->command = command;
+  std::promise<int> started;
+  auto ready = started.get_future();
+  entry->reader = std::thread([entry, cwd, started = std::move(started)]() mutable {
+    win::Command cmd;
+    cmd.argv = {entry->command};
+    cmd.cwd = cwd;
+    cmd.merge = true;
+    cmd.stop = [&] { return entry->stop.load(); };
+    cmd.started = [&](int pid) { started.set_value(pid); };
+    cmd.progress = [&](std::string_view text) {
+      std::lock_guard lock(entry->mu);
+      AppendBounded(entry->ring_buf, text);
+    };
+    entry->running = true;
+    auto result = win::Execute(cmd);
+    entry->exit_code = result.code;
+    entry->running = false;
+  });
+  entry->pid = ready.get();
+  if (entry->pid <= 0) {
+    entry->reader.join();
+    if (error_out) *error_out = "Failed to start process";
+    return {};
+  }
+  std::lock_guard lock(mu_);
+  entry->id = "bg-" + std::to_string(next_id_++);
+  procs_.emplace(entry->id, entry);
+#else
   std::vector<char*> c_argv;
   c_argv.reserve(argv.size() + 1);
   for (auto& a : argv) c_argv.push_back(a.data());
@@ -147,6 +185,7 @@ std::string BgProcessManager::Start(const fs::path& workspace_dir,
     entry->running.store(false, std::memory_order_release);
   });
 
+#endif
   return entry->id;
 }
 
@@ -204,7 +243,11 @@ bool BgProcessManager::Stop(std::string_view id) {
     entry = it->second;
   }
   if (entry->running.load(std::memory_order_acquire)) {
+#ifdef _WIN32
+    entry->stop = true;
+#else
     TerminateEntry(this, entry->pid);
+#endif
   }
   if (entry->reader.joinable()) {
     entry->reader.join();
@@ -224,7 +267,11 @@ void BgProcessManager::StopAll() {
   }
   for (const auto& e : items) {
     if (e->running.load(std::memory_order_acquire)) {
+#ifdef _WIN32
+      e->stop = true;
+#else
       TerminateEntry(this, e->pid);
+#endif
     }
   }
   for (const auto& e : items) {

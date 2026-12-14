@@ -12,11 +12,15 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#ifdef _WIN32
+#include <sstream>
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <sstream>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace orgness::llm {
 
@@ -27,17 +31,21 @@ constexpr size_t kMaxHttpRespBytes = 2 * 1024 * 1024;
 
 void EnsureMcpRuntimeInit() {
   std::call_once(g_mcp_init_once, [] {
+#ifndef _WIN32
     std::signal(SIGPIPE, SIG_IGN);
+#endif
     curl_global_init(CURL_GLOBAL_DEFAULT);
   });
 }
 
+#ifndef _WIN32
 void CloseFdSafe(int& fd) {
   if (fd >= 0) {
     ::close(fd);
     fd = -1;
   }
 }
+#endif
 
 std::string ToLowerAscii(std::string_view sv) {
   std::string out;
@@ -49,6 +57,7 @@ std::string ToLowerAscii(std::string_view sv) {
   return out;
 }
 
+#ifndef _WIN32
 bool WriteAllFd(int fd, std::string_view data) {
   size_t off = 0;
   while (off < data.size()) {
@@ -63,6 +72,7 @@ bool WriteAllFd(int fd, std::string_view data) {
   }
   return true;
 }
+#endif
 
 struct McpHttpBuf {
   std::string body;
@@ -202,6 +212,9 @@ bool McpClient::Connect(std::string* error_out) {
   }
 
   if (cfg_.transport == McpTransport::Stdio) {
+#ifdef _WIN32
+    stdio_ = win::OpenStdio(cfg_.command, cfg_.timeout_sec);
+#else
     int in_pipe[2] = {-1, -1};
     int out_pipe[2] = {-1, -1};
     int err_pipe[2] = {-1, -1};
@@ -285,6 +298,7 @@ bool McpClient::Connect(std::string* error_out) {
       ::close(efd);
     });
     stderr_fd_ = -1;  // Owned by stderr_thread_.
+#endif
   }
 
   const nlohmann::json init_req = {
@@ -302,6 +316,9 @@ bool McpClient::Connect(std::string* error_out) {
   if (!SendJsonRpc(init_req, init_resp, {}, error_out)) {
     // Clean up stdio child if initialize failed.
     connected_.store(false, std::memory_order_release);
+#ifdef _WIN32
+    stdio_.reset();
+#else
     if (child_pid_ > 0) {
       CloseFdSafe(stdin_fd_);
       CloseFdSafe(stdout_fd_);
@@ -312,6 +329,7 @@ bool McpClient::Connect(std::string* error_out) {
       child_pid_ = -1;
       if (stderr_thread_.joinable()) stderr_thread_.join();
     }
+#endif
     return false;
   }
   if (init_resp.contains("error")) {
@@ -330,8 +348,12 @@ bool McpClient::Connect(std::string* error_out) {
 
 bool McpClient::SendNotification(const nlohmann::json& notif) {
   if (cfg_.transport == McpTransport::Stdio) {
+#ifdef _WIN32
+    return stdio_ && stdio_->Transfer(notif.dump(), nullptr, {}, nullptr);
+#else
     if (stdin_fd_ < 0) return false;
     return WriteAllFd(stdin_fd_, notif.dump() + "\n");
+#endif
   }
   // Best-effort HTTP notification POST.
   nlohmann::json ignored;
@@ -354,6 +376,12 @@ bool McpClient::SendJsonRpcStdio(const nlohmann::json& req,
                                  nlohmann::json& resp_out,
                                  const std::function<bool()>& is_cancelled,
                                  std::string* error_out) {
+#ifdef _WIN32
+  std::string line;
+  if (!stdio_ || !stdio_->Transfer(req.dump(), &line, is_cancelled, error_out)) return false;
+  resp_out = nlohmann::json::parse(line, nullptr, false);
+  return resp_out.is_object();
+#else
   if (stdin_fd_ < 0 || stdout_fd_ < 0) {
     if (error_out) *error_out = "MCP stdio pipes are closed";
     return false;
@@ -412,6 +440,7 @@ bool McpClient::SendJsonRpcStdio(const nlohmann::json& req,
       return false;
     }
   }
+#endif
 }
 
 bool McpClient::SendJsonRpcHttp(const nlohmann::json& req,
@@ -661,6 +690,9 @@ void McpClient::Close() {
   const std::lock_guard<std::mutex> lock(rpc_mu_);
   connected_.store(false, std::memory_order_release);
   http_session_id_.clear();
+#ifdef _WIN32
+  stdio_.reset();
+#else
   CloseFdSafe(stdin_fd_);
   CloseFdSafe(stdout_fd_);
   if (child_pid_ > 0) {
@@ -697,6 +729,7 @@ void McpClient::Close() {
   if (stderr_thread_.joinable()) {
     stderr_thread_.join();
   }
+#endif
 }
 
 McpManager::~McpManager() {

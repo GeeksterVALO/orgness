@@ -2,10 +2,16 @@
 
 #include "org/document.hpp"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <curl/curl.h>
+#else
 #include <arpa/inet.h>
 #include <curl/curl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#endif
 #include <nlohmann/json.hpp>
 
 #include <algorithm>

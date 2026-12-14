@@ -45,7 +45,11 @@ std::string UtcTimestampNow() {
   const auto tt =
       std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   std::tm utc{};
+#ifdef _WIN32
+  ::gmtime_s(&utc, &tt);
+#else
   ::gmtime_r(&tt, &utc);
+#endif
   char buf[80];
   std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ",
                 utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour,

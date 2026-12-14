@@ -18,7 +18,14 @@ int main(int argc, char** argv) {
   desktop::Session workspace;
   workspace.doc = doc;
   workspace.Select("q");
-  workspace.Respond("Добрый день", "test");
+  auto reply = workspace.AddReply("q", desktop::Kind::Assistant, "Ответ",
+                                  {{"MODEL", "test"}, {"STATUS", "done"}});
+  size_t previous = 0;
+  std::ptrdiff_t offset = 0;
+  std::string formatted;
+  org::UpdateAssistantNodeInPlace(workspace.doc, reply, "Ответ", {}, "Добрый день",
+                                  {{"STATUS", "done"}}, previous, formatted, offset);
+  workspace.Select(reply);
   workspace.NewTurn(false);
   doc = workspace.doc;
   auto user = workspace.current;

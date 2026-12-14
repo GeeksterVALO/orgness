@@ -13,9 +13,40 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(ORGNESS_BUILD_TESTS "Build Catch2 unit tests" ON)
-
+option(ORGNESS_BUILD_TESTS "Build tests for the selected applications" ON)
+option(ORGNESS_BUILD_DESKTOP "Build the Qt desktop application" ${WIN32})
+if(WIN32)
+  set(_orgness_default_tui OFF)
+else()
+  set(_orgness_default_tui ON)
+endif()
+option(ORGNESS_BUILD_TUI "Build the Linux terminal application" ${_orgness_default_tui})
+if(ORGNESS_BUILD_TESTS)
+  enable_testing()
+endif()
 include(FetchContent)
+
+# ── nlohmann_json ─────────────────────────────────────────────────────────────
+if(ORGNESS_BUILD_DESKTOP)
+  find_package(nlohmann_json 3.11 QUIET)
+endif()
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+  set(JSON_Install OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
+if(ORGNESS_BUILD_DESKTOP)
+  add_subdirectory(desktop)
+endif()
+if(NOT ORGNESS_BUILD_TUI)
+  return()
+endif()
 
 # ── FTXUI-kitty ───────────────────────────────────────────────────────────────
 set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -57,16 +88,6 @@ FetchContent_Declare(
   URL https://github.com/gabime/spdlog/archive/refs/tags/v1.17.0.tar.gz
 )
 FetchContent_MakeAvailable(spdlog)
-
-# ── nlohmann_json ─────────────────────────────────────────────────────────────
-set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
-set(JSON_Install OFF CACHE BOOL "" FORCE)
-
-FetchContent_Declare(
-  nlohmann_json
-  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
-)
-FetchContent_MakeAvailable(nlohmann_json)
 
 # ── libcurl ───────────────────────────────────────────────────────────────────
 set(_orgness_had_shared FALSE)
@@ -118,11 +139,14 @@ pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
 add_library(orgness_lib STATIC
   src/llm/anthropic_provider.cpp
+  src/llm/attachments.cpp
   src/llm/bg_process.cpp
   src/llm/config.cpp
   src/llm/context.cpp
   src/llm/file_tools.cpp
   src/llm/global_config.cpp
+  src/llm/global_cache.cpp
+  src/llm/secret_posix.cpp
   src/llm/http_stream.cpp
   src/llm/instructions.cpp
   src/llm/mcp_client.cpp
@@ -135,6 +159,7 @@ add_library(orgness_lib STATIC
   src/llm/subagents.cpp
   src/llm/web_tools.cpp
   src/org/document.cpp
+  src/org/save_posix.cpp
   src/org/parser.cpp
   src/org/schedule.cpp
   src/org/sparse_filter.cpp
@@ -143,6 +168,7 @@ add_library(orgness_lib STATIC
   src/ui/tree_state.cpp
   src/ui/viewer_app.cpp
   src/util/babel.cpp
+  src/util/org_example.cpp
   src/util/checkpoints.cpp
   src/util/file_kind.cpp
   src/util/hooks.cpp

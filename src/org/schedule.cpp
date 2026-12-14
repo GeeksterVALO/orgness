@@ -1,4 +1,5 @@
 #include "org/schedule.hpp"
+#include "util/local_time.hpp"
 
 #include <algorithm>
 #include <array>
@@ -226,7 +227,7 @@ int DaysInMonth(int year, int month) {
 std::optional<std::tm> ToLocalTm(std::chrono::system_clock::time_point tp) {
   const std::time_t tt = std::chrono::system_clock::to_time_t(tp);
   std::tm out{};
-  if (::localtime_r(&tt, &out) == nullptr) {
+  if (util::LocalTime(&tt, &out) == nullptr) {
     return std::nullopt;
   }
   return out;
@@ -259,7 +260,7 @@ std::optional<OrgTimestamp> BuildValidatedTimestamp(bool active,
     return std::nullopt;
   }
   std::tm check{};
-  if (::localtime_r(&tt, &check) == nullptr) {
+  if (util::LocalTime(&tt, &check) == nullptr) {
     return std::nullopt;
   }
   if (check.tm_year + 1900 != year || check.tm_mon + 1 != month ||
@@ -596,7 +597,7 @@ std::string FormatOrgTimestamp(const OrgTimestamp& ts) {
   int wday = 0;
   if (tt != static_cast<std::time_t>(-1)) {
     std::tm check{};
-    if (::localtime_r(&tt, &check) != nullptr && check.tm_wday >= 0 &&
+    if (util::LocalTime(&tt, &check) != nullptr && check.tm_wday >= 0 &&
         check.tm_wday < 7) {
       wday = check.tm_wday;
     }

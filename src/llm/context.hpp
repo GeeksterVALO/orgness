@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +33,15 @@ struct BranchContextMetrics {
     return last_input_tokens + estimated_tail_tokens;
   }
 };
+
+// Editor previews can assemble a transcript without touching linked files.
+using ImageCollector = std::function<void(std::string_view, std::vector<ImageAttachment>&)>;
+ContextResult AssembleContext(const org::OrgDocument& doc,
+                              std::string_view target_node_id,
+                              bool merge_leaf_only,
+                              bool include_org_tools_hint,
+                              std::string_view extra_system_prompt = {},
+                              const ImageCollector& collect_images = {});
 
 // Assembles an immutable prompt transcript for launching an assistant reply
 // under target_node_id. Shared ancestors of MERGE nodes are emitted once in

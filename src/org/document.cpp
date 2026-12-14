@@ -3,6 +3,7 @@
 #include "org/schedule.hpp"
 #include "org/sparse_filter.hpp"
 #include "util/babel.hpp"
+#include "util/local_time.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -13,12 +14,10 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <fcntl.h>
 #include <fstream>
 #include <functional>
 #include <sstream>
 #include <tuple>
-#include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1706,57 +1705,6 @@ std::string AppendNodeLine(OrgDocument& doc,
 
 namespace {
 
-SaveResult WriteFileAtomicRaw(const std::filesystem::path& path,
-                              std::string_view content) {
-  std::error_code ec;
-  const std::filesystem::path parent = path.parent_path();
-  if (!parent.empty()) {
-    std::filesystem::create_directories(parent, ec);
-    if (ec) {
-      return {SaveStatus::Error, "cannot create directory: " + ec.message()};
-    }
-  }
-
-  const std::filesystem::path tmp =
-      path.string() + ".orgness.tmp." + std::to_string(::getpid());
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd < 0) {
-    return {SaveStatus::Error,
-            std::string("open failed: ") + std::strerror(errno)};
-  }
-
-  size_t written = 0;
-  while (written < content.size()) {
-    const ssize_t n =
-        ::write(fd, content.data() + written, content.size() - written);
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      const int err = errno;
-      ::close(fd);
-      ::unlink(tmp.c_str());
-      return {SaveStatus::Error,
-              std::string("write failed: ") + std::strerror(err)};
-    }
-    written += static_cast<size_t>(n);
-  }
-
-  if (::fsync(fd) != 0) {
-    const int err = errno;
-    ::close(fd);
-    ::unlink(tmp.c_str());
-    return {SaveStatus::Error,
-            std::string("fsync failed: ") + std::strerror(err)};
-  }
-  ::close(fd);
-
-  if (::rename(tmp.c_str(), path.c_str()) != 0) {
-    const int err = errno;
-    ::unlink(tmp.c_str());
-    return {SaveStatus::Error,
-            std::string("rename failed: ") + std::strerror(err)};
-  }
-  return {SaveStatus::Ok, ""};
-}
 
 std::string CleanUserPath(std::string_view raw) {
   std::string s = SanitizeSingleLine(raw);
@@ -1868,7 +1816,7 @@ AttachResult WriteBytesToArtifacts(const std::filesystem::path& session_path,
   const std::filesystem::path dir = ArtifactsDirForSession(session_path);
   const std::time_t now = std::time(nullptr);
   std::tm tm_buf{};
-  ::localtime_r(&now, &tm_buf);
+  util::LocalTime(&now, &tm_buf);
   char stamp[32];
   std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm_buf);
   const uint64_t seq = g_id_seq.fetch_add(1, std::memory_order_relaxed);
@@ -1884,7 +1832,7 @@ AttachResult WriteBytesToArtifacts(const std::filesystem::path& session_path,
     filename.append(extension);
   }
   const std::filesystem::path dst = UniqueArtifactTarget(dir, filename);
-  const SaveResult saved = WriteFileAtomicRaw(dst, bytes);
+  const SaveResult saved = WriteFileAtomicSimple(dst, bytes);
   if (saved.status != SaveStatus::Ok) {
     return {"", saved.error};
   }
@@ -1901,10 +1849,6 @@ AttachResult WriteClipboardPngToArtifacts(
   return WriteBytesToArtifacts(session_path, "clip", "png", png_bytes);
 }
 
-SaveResult WriteFileAtomicSimple(const std::filesystem::path& path,
-                                 std::string_view content) {
-  return WriteFileAtomicRaw(path, content);
-}
 
 SaveResult SaveOrgAtomic(const std::filesystem::path& path,
                          std::string_view content,
@@ -1922,7 +1866,7 @@ SaveResult SaveOrgAtomic(const std::filesystem::path& path,
       return {SaveStatus::ExternalConflict, "disk changed"};
     }
   }
-  return WriteFileAtomicRaw(path, content);
+  return WriteFileAtomicSimple(path, content);
 }
 
 namespace {

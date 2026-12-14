@@ -600,50 +600,6 @@ BabelHeaderArgs ParseBabelHeaderArgs(std::string_view raw_args) {
   return args;
 }
 
-std::string EscapeOrgExampleBody(std::string_view text) {
-  const std::string trimmed = TrimTrailingNewlines(text);
-  if (trimmed.empty()) {
-    return {};
-  }
-  const auto lines = SplitLinesView(trimmed);
-  std::string out;
-  out.reserve(trimmed.size() + 8);
-  for (size_t idx = 0; idx < lines.size(); ++idx) {
-    if (idx > 0) {
-      out.push_back('\n');
-    }
-    const std::string_view line = lines[idx];
-    size_t i = 0;
-    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
-      ++i;
-    }
-    const std::string_view rest = line.substr(i);
-    bool needs_comma = false;
-    if (StartsWithIgnoreCaseAscii(rest, "#+")) {
-      needs_comma = true;
-    } else if (!rest.empty() && rest.front() == '*') {
-      size_t stars = 0;
-      while (stars < rest.size() && rest[stars] == '*') {
-        ++stars;
-      }
-      if (stars == rest.size() || rest[stars] == ' ') {
-        needs_comma = true;
-      }
-    } else if (rest.size() > 1 && rest.front() == ',' &&
-               (rest[1] == '*' ||
-                StartsWithIgnoreCaseAscii(rest.substr(1), "#+"))) {
-      needs_comma = true;
-    }
-    if (needs_comma) {
-      out.append(line.substr(0, i));
-      out.push_back(',');
-      out.append(rest);
-    } else {
-      out.append(line);
-    }
-  }
-  return out;
-}
 
 BabelOutcome RunBabelBlock(const BabelRequest& req,
                            const std::atomic<bool>& cancel_flag) {
